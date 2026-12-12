@@ -177,6 +177,16 @@ public class KitManager {
     /** Marks any in-flight read snapshot for {@code id} stale after a direct storage write. */
     public void invalidate(String id) { store.invalidate(id); }
 
+    /** Reserves a token for an external read-modify-write (purge); later writes supersede it. */
+    public long beginExternalMutation(String id) {
+        store.invalidate(id);
+        return store.generation(id);
+    }
+
+    public long generation(String id) { return store.generation(id); }
+
+    public boolean isCurrent(String id, long generation) { return store.isCurrent(id, generation); }
+
     /** Replays failed-write recovery files before any cache load is queued. */
     void replayFailedWrites() {
         store.replayRecoveryFiles();

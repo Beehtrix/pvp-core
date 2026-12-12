@@ -120,37 +120,85 @@ public class ItemPurgeService {
 
     /** Purges one stored entry. Returns null when the entry does not exist. */
     private PurgeOutcome purgeEntry(String id, Material target) {
-        String data = storage.getKitDataByID(id);
+        // Reserve a generation first: a write racing this purge is then detected at write-back.
+        long token = kitManager == null ? 0 : kitManager.beginExternalMutation(id);
+        String data = runOrdered(() -> storage.getKitDataByID(id));
         if (data == null) {
             return null;
         }
 
-        ItemStack[] contents;
-        try {
-            contents = Serializer.itemStackArrayFromBase64(data);
-        } catch (java.io.IOException e) {
-            throw new IllegalStateException("Cannot decode stored kit " + id + ": " + e.getMessage(), e);
-        }
-        int removed = ItemPurger.purgeContents(contents, target);
-        if (removed == 0) {
+        PurgeIntent intent = runOnMain(() -> {
+            try {
+                return process(data, target);
+            } catch (java.io.IOException e) {
+                throw new IllegalStateException("Cannot decode stored kit " + id + ": " + e.getMessage(), e);
+            }
+        });
+        if (intent.action() == Action.NONE) {
             return new PurgeOutcome(1, 0, 0, 0);
         }
 
-        if (ItemPurger.isEmpty(contents)) {
-            // The plugin never stores fully empty kits, so drop the entry
-            // instead of keeping a blob that would load as an empty inventory.
-            storage.deleteKitByID(id);
-            if (kitManager != null) {
-                kitManager.updateCachedKit(id, null);
+        Boolean applied = runOrdered(() -> {
+            if (kitManager != null && !kitManager.isCurrent(id, token)) {
+                return false; // another write landed between our read and write-back
             }
-            return new PurgeOutcome(1, 1, 1, removed);
+            if (intent.action() == Action.DELETE) {
+                storage.deleteKitByID(id);
+            } else {
+                storage.saveKitDataByID(id, intent.data());
+            }
+            return true;
+        });
+        if (!Boolean.TRUE.equals(applied)) {
+            throw new IllegalStateException("Entry changed during purge; skipped " + id);
         }
 
-        storage.saveKitDataByID(id, Serializer.itemStackArrayToBase64(contents));
         if (kitManager != null) {
-            kitManager.updateCachedKit(id, contents);
+            kitManager.updateCachedKit(id, intent.contents());
         }
-        return new PurgeOutcome(1, 1, 0, removed);
+        return new PurgeOutcome(1, 1, intent.action() == Action.DELETE ? 1 : 0, intent.removed());
+    }
+
+    /** The item work for one record: decode, strip, re-encode. Must run on the server thread. */
+    static PurgeIntent process(String data, Material target) throws java.io.IOException {
+        ItemStack[] contents = Serializer.itemStackArrayFromBase64(data);
+        int removed = ItemPurger.purgeContents(contents, target);
+        if (removed == 0) {
+            return new PurgeIntent(Action.NONE, null, null, 0);
+        }
+        if (ItemPurger.isEmpty(contents)) {
+            // The plugin never stores fully empty kits, so drop the entry.
+            return new PurgeIntent(Action.DELETE, null, null, removed);
+        }
+        return new PurgeIntent(Action.WRITE, Serializer.itemStackArrayToBase64(contents), contents, removed);
+    }
+
+    enum Action {
+        NONE, WRITE, DELETE
+    }
+
+    record PurgeIntent(Action action, String data, ItemStack[] contents, int removed) {
+    }
+
+    /** Runs on the server thread; refuses to block the server thread waiting for itself. */
+    private <T> T runOnMain(java.util.function.Supplier<T> work) {
+        if (kitManager == null) {
+            return work.get();
+        }
+        if (org.bukkit.Bukkit.isPrimaryThread()) {
+            throw new IllegalStateException("Purge must not block the server thread waiting for itself");
+        }
+        try {
+            return org.bukkit.Bukkit.getScheduler()
+                    .callSyncMethod(kitManager.context().plugin(), work::get).get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while purging items", e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException runtime) throw runtime;
+            throw new IllegalStateException("Cannot purge items on the server thread", cause);
+        }
     }
 
     private <T> T runOrdered(Supplier<T> work) {
