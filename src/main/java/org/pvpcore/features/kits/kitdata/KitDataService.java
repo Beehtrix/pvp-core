@@ -242,6 +242,35 @@ public class KitDataService {
         }
     }
 
+    /**
+     * Structure-only validation of every blob, with the inventory dimension its record type
+     * requires. Safe on an asynchronous thread; item construction follows on the server thread.
+     */
+    public void validateItemDataStructure(KitDataSnapshot snapshot) throws InvalidKitDataException {
+        for (var entry : snapshot.getKitRoomPages().entrySet()) {
+            validateStructure(entry.getValue(), "kit room page " + entry.getKey(), org.pvpcore.features.kits.KitContents.ROOM_SIZE);
+        }
+        for (PublicKitEntry kit : snapshot.getPublicKits().values()) {
+            if (kit.data() != null) {
+                validateStructure(kit.data(), "public kit " + kit.id(), org.pvpcore.features.kits.KitContents.INVENTORY_SIZE);
+            }
+        }
+        for (var entry : snapshot.getPlayerKits().entrySet()) {
+            int size = IDUtil.isEnderchestId(entry.getKey())
+                    ? org.pvpcore.features.kits.KitContents.ENDERCHEST_SIZE
+                    : org.pvpcore.features.kits.KitContents.INVENTORY_SIZE;
+            validateStructure(entry.getValue(), "player kit " + entry.getKey(), size);
+        }
+    }
+
+    private void validateStructure(String data, String what, int expectedSize) throws InvalidKitDataException {
+        try {
+            Serializer.validateItemArrayStructure(data, expectedSize);
+        } catch (Exception e) {
+            throw new InvalidKitDataException("item data for " + what + " could not be validated", e);
+        }
+    }
+
     private static boolean isPresent(String data) {
         return data != null;
     }

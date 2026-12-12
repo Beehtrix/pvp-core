@@ -5,9 +5,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.plugin.PluginMock;
+import org.bukkit.inventory.ItemStack;
 import org.pvpcore.features.kits.kitdata.KitDataSnapshot.PublicKitEntry;
 import org.pvpcore.storage.kits.sql.SQLite;
 import org.pvpcore.util.kits.IDUtil;
+import org.pvpcore.util.kits.Serializer;
 
 import java.util.UUID;
 
@@ -63,10 +65,44 @@ class KitDataServiceTest {
         }
     }
 
+    @Test
+    void structuralValidationRejectsWrongSizedRecordsPerCategory() {
+        KitDataService service = new KitDataService(new SQLite(plugin), null);
+        UUID uuid = UUID.fromString("befc5d95-fd63-4cae-b0f5-7c2fb271c699");
+
+        KitDataSnapshot playerKit = new KitDataSnapshot();
+        playerKit.getPlayerKits().put(IDUtil.getPlayerKitId(uuid, 1),
+                Serializer.itemStackArrayToBase64(new ItemStack[30]));
+        assertThrows(InvalidKitDataException.class, () -> service.validateItemDataStructure(playerKit));
+
+        KitDataSnapshot enderchest = new KitDataSnapshot();
+        enderchest.getPlayerKits().put(IDUtil.getECId(uuid, 1),
+                Serializer.itemStackArrayToBase64(new ItemStack[30]));
+        assertThrows(InvalidKitDataException.class, () -> service.validateItemDataStructure(enderchest));
+
+        KitDataSnapshot publicKit = new KitDataSnapshot();
+        publicKit.getPublicKits().put("testkit", new PublicKitEntry("testkit", "Test", "CHEST",
+                Serializer.itemStackArrayToBase64(new ItemStack[30])));
+        assertThrows(InvalidKitDataException.class, () -> service.validateItemDataStructure(publicKit));
+
+        KitDataSnapshot room = new KitDataSnapshot();
+        room.getKitRoomPages().put(0, Serializer.itemStackArrayToBase64(new ItemStack[30]));
+        assertThrows(InvalidKitDataException.class, () -> service.validateItemDataStructure(room));
+
+        KitDataSnapshot valid = new KitDataSnapshot();
+        valid.getPlayerKits().put(IDUtil.getPlayerKitId(uuid, 1),
+                Serializer.itemStackArrayToBase64(new ItemStack[41]));
+        valid.getPlayerKits().put(IDUtil.getECId(uuid, 1),
+                Serializer.itemStackArrayToBase64(new ItemStack[27]));
+        valid.getPublicKits().put("testkit", new PublicKitEntry("testkit", "Test", "CHEST",
+                Serializer.itemStackArrayToBase64(new ItemStack[41])));
+        valid.getKitRoomPages().put(0, Serializer.itemStackArrayToBase64(new ItemStack[45]));
+        assertDoesNotThrow(() -> service.validateItemDataStructure(valid));
+    }
+
     /** An import must mark every key it writes as stale so an in-flight load cannot republish. */
     @Test
-    void importInvalidatesEveryWrittenKey() {
-        SQLite storage = new SQLite(plugin);
+    void importInvalidatesEveryWrittenKey() {        SQLite storage = new SQLite(plugin);
         assertDoesNotThrow(storage::connect);
         assertDoesNotThrow(storage::init);
 
