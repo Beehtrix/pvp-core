@@ -50,10 +50,10 @@ dependencies {
     // floor. Both test artifacts are JVM-25 only, so request their JVM 25 variants per
     // dependency; the configuration stays at Java 21, which keeps CommandAPI resolving its
     // plain (non-shadowed) jar. Packet/GUI behaviour still needs a real server.
-    testImplementation("io.papermc.paper:paper-api:26.3.build.200-stable") {
+    testImplementation("io.papermc.paper:paper-api:26.3.build.273-stable") {
         attributes { attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25) }
     }
-    testImplementation("org.mockbukkit.mockbukkit:mockbukkit-v26.3:4.124.0") {
+    testImplementation("org.mockbukkit.mockbukkit:mockbukkit-v26.3:4.134.0") {
         attributes { attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25) }
     }
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
