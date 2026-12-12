@@ -18,6 +18,7 @@
  */
 package org.pvpcore.features.kits.kitdata;
 
+import org.pvpcore.features.kits.KitContents;
 import org.pvpcore.features.kits.KitManager;
 import org.pvpcore.features.kits.PublicKit;
 import org.pvpcore.features.kits.kitdata.KitDataSnapshot.PublicKitEntry;
@@ -27,8 +28,11 @@ import org.pvpcore.storage.kits.sql.SQLite;
 import org.pvpcore.util.kits.IDUtil;
 import org.pvpcore.util.kits.Serializer;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Supplier;
 
@@ -74,18 +78,32 @@ public class KitDataService {
     private final StorageManager storage;
     private final KitManager kitManager;
     private final java.util.function.Consumer<String> invalidator;
+    private final java.util.function.Consumer<Runnable> scheduler;
 
     public KitDataService(StorageManager storage, KitManager kitManager) {
         this(storage, kitManager, id -> {
             if (kitManager != null) kitManager.invalidate(id);
+        }, task -> {
+            if (kitManager == null) task.run();
+            else org.bukkit.Bukkit.getScheduler().runTask(kitManager.context().plugin(), task);
         });
     }
 
     /** Test seam: lets a test observe which keys an import marks stale without a live KitManager. */
     KitDataService(StorageManager storage, KitManager kitManager, java.util.function.Consumer<String> invalidator) {
+        this(storage, kitManager, invalidator, task -> {
+            if (kitManager == null) task.run();
+            else org.bukkit.Bukkit.getScheduler().runTask(kitManager.context().plugin(), task);
+        });
+    }
+
+    KitDataService(StorageManager storage, KitManager kitManager,
+                   java.util.function.Consumer<String> invalidator,
+                   java.util.function.Consumer<Runnable> scheduler) {
         this.storage = storage;
         this.kitManager = kitManager;
         this.invalidator = invalidator;
+        this.scheduler = scheduler;
     }
 
     /**
@@ -168,25 +186,6 @@ public class KitDataService {
         return new ImportPlan(kitRoomPages, publicKits, playerKits);
     }
 
-    /**
-     * Decodes every item data blob in the snapshot, so a file with data that
-     * cannot be turned back into item stacks is rejected as a whole before
-     * anything is written.
-     */
-    public void validateItemData(KitDataSnapshot snapshot) throws InvalidKitDataException {
-        for (var entry : snapshot.getKitRoomPages().entrySet()) {
-            validateBlob(entry.getValue(), "kit room page " + entry.getKey());
-        }
-        for (PublicKitEntry kit : snapshot.getPublicKits().values()) {
-            if (kit.data() != null) {
-                validateBlob(kit.data(), "public kit " + kit.id());
-            }
-        }
-        for (var entry : snapshot.getPlayerKits().entrySet()) {
-            validateBlob(entry.getValue(), "player kit " + entry.getKey());
-        }
-    }
-
     /** Writes every item data blob in the snapshot to storage, verbatim. */
     public void applyToStorage(KitDataSnapshot snapshot) {
         runOrdered(() -> {
@@ -234,14 +233,6 @@ public class KitDataService {
         }
     }
 
-    private void validateBlob(String data, String what) throws InvalidKitDataException {
-        try {
-            Serializer.validateItemArrayStrict(data);
-        } catch (Exception e) {
-            throw new InvalidKitDataException("item data for " + what + " could not be decoded", e);
-        }
-    }
-
     /**
      * Structure-only validation of every blob, with the inventory dimension its record type
      * requires. Safe on an asynchronous thread; item construction follows on the server thread.
@@ -268,6 +259,80 @@ public class KitDataService {
             Serializer.validateItemArrayStructure(data, expectedSize);
         } catch (Exception e) {
             throw new InvalidKitDataException("item data for " + what + " could not be validated", e);
+        }
+    }
+
+    // Bounds for one server-thread batch: any one of them ends the batch.
+    static final int IMPORT_VALIDATION_RECORDS_PER_BATCH = 100;
+    static final long IMPORT_VALIDATION_BYTES_PER_BATCH = 8L * 1024 * 1024;
+    static final int IMPORT_VALIDATION_ITEMS_PER_BATCH = 4096;
+    static final long IMPORT_VALIDATION_BUDGET_NANOS = 20_000_000L;
+
+    private record ItemRecord(String data, String what, int size) {
+    }
+
+    /**
+     * Deserializes every imported record on the server thread, in bounded batches, and
+     * completes only after the whole snapshot passed. Must be joined off the primary thread
+     * (see {@link #joinOffMainThread}).
+     */
+    public CompletableFuture<Void> validateItemDataOnMainThread(KitDataSnapshot snapshot) {
+        List<ItemRecord> records = new ArrayList<>();
+        snapshot.getKitRoomPages().forEach((page, data) ->
+                records.add(new ItemRecord(data, "kit room page " + page, KitContents.ROOM_SIZE)));
+        snapshot.getPublicKits().values().forEach(kit -> {
+            if (kit.data() != null) {
+                records.add(new ItemRecord(kit.data(), "public kit " + kit.id(), KitContents.INVENTORY_SIZE));
+            }
+        });
+        snapshot.getPlayerKits().forEach((id, data) -> records.add(new ItemRecord(data, "player kit " + id,
+                IDUtil.isEnderchestId(id) ? KitContents.ENDERCHEST_SIZE : KitContents.INVENTORY_SIZE)));
+
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        scheduleItemBatch(records, 0, done);
+        return done;
+    }
+
+    /** Joins import validation, refusing to block the server thread on its own scheduled work. */
+    public static void joinOffMainThread(CompletableFuture<Void> validation) {
+        if (org.bukkit.Bukkit.isPrimaryThread()) {
+            throw new IllegalStateException("Import validation must not be joined from the primary thread");
+        }
+        validation.join();
+    }
+
+    private void scheduleItemBatch(List<ItemRecord> records, int start, CompletableFuture<Void> done) {
+        if (start >= records.size()) {
+            done.complete(null);
+            return;
+        }
+        try {
+            scheduler.accept(() -> runItemBatch(records, start, done));
+        } catch (RuntimeException rejected) {
+            // Plugin disabled or scheduler refusing: the waiting import thread must not hang.
+            done.completeExceptionally(rejected);
+        }
+    }
+
+    private void runItemBatch(List<ItemRecord> records, int start, CompletableFuture<Void> done) {
+        try {
+            int index = start;
+            long bytes = 0;
+            int items = 0;
+            long deadline = System.nanoTime() + IMPORT_VALIDATION_BUDGET_NANOS;
+            while (index < records.size()
+                    && index - start < IMPORT_VALIDATION_RECORDS_PER_BATCH
+                    && bytes < IMPORT_VALIDATION_BYTES_PER_BATCH
+                    && items < IMPORT_VALIDATION_ITEMS_PER_BATCH
+                    && (index == start || System.nanoTime() < deadline)) {
+                ItemRecord record = records.get(index++);
+                bytes += record.data().length();
+                items += record.size();
+                Serializer.decodeItemArrayStrict(record.data(), record.size());
+            }
+            scheduleItemBatch(records, index, done);
+        } catch (Throwable failure) {
+            done.completeExceptionally(failure);
         }
     }
 

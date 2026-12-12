@@ -211,7 +211,9 @@ public class KitDataCommand implements CommandExecutor, TabCompleter {
 
             KitDataService service = new KitDataService((org.pvpcore.commands.kits.KitsCommands.activeKits() != null ? org.pvpcore.commands.kits.KitsCommands.activeKits().storageManager() : null), org.pvpcore.commands.kits.KitsCommands.km());
             KitDataSnapshot snapshot = result.snapshot();
-            service.validateItemData(snapshot);
+            service.validateItemDataStructure(snapshot);
+            // runImport is asynchronous: bounded item decoding is scheduled onto the server thread.
+            KitDataService.joinOffMainThread(service.validateItemDataOnMainThread(snapshot));
 
             ImportPlan plan = service.analyzeImport(snapshot);
             if (plan.overwritesAnything() && !confirmed) {

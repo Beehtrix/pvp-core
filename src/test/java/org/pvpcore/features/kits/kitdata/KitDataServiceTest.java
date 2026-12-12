@@ -12,11 +12,14 @@ import org.pvpcore.util.kits.IDUtil;
 import org.pvpcore.util.kits.Serializer;
 
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class KitDataServiceTest {
     private PluginMock plugin;
@@ -63,6 +66,52 @@ class KitDataServiceTest {
         } finally {
             assertDoesNotThrow(reopened::close);
         }
+    }
+
+    @Test
+    void itemValidationRunsInBoundedBatches() {
+        java.util.List<Runnable> scheduled = new java.util.ArrayList<>();
+        KitDataService service = new KitDataService(null, null, id -> { }, scheduled::add);
+        KitDataSnapshot snapshot = new KitDataSnapshot();
+        String blob = Serializer.itemStackArrayToBase64(new ItemStack[41]);
+        for (int i = 0; i < 250; i++) {
+            snapshot.getPublicKits().put("k" + i, new PublicKitEntry("k" + i, "K", "CHEST", blob));
+        }
+
+        CompletableFuture<Void> done = service.validateItemDataOnMainThread(snapshot);
+        int batches = 0;
+        while (!scheduled.isEmpty()) {
+            scheduled.remove(0).run();
+            batches++;
+        }
+
+        assertTrue(done.isDone());
+        assertFalse(done.isCompletedExceptionally());
+        assertEquals(3, batches, "250 records at 100 per batch");
+    }
+
+    @Test
+    void itemValidationRejectsCorruptData() {
+        java.util.List<Runnable> scheduled = new java.util.ArrayList<>();
+        KitDataService service = new KitDataService(null, null, id -> { }, scheduled::add);
+        KitDataSnapshot snapshot = new KitDataSnapshot();
+        snapshot.getPublicKits().put("good", new PublicKitEntry("good", "K", "CHEST",
+                Serializer.itemStackArrayToBase64(new ItemStack[41])));
+        snapshot.getPublicKits().put("bad", new PublicKitEntry("bad", "K", "CHEST",
+                Serializer.itemStackArrayToBase64(new ItemStack[30])));
+
+        CompletableFuture<Void> done = service.validateItemDataOnMainThread(snapshot);
+        while (!scheduled.isEmpty()) {
+            scheduled.remove(0).run();
+        }
+
+        assertTrue(done.isCompletedExceptionally());
+    }
+
+    @Test
+    void joiningImportValidationOnThePrimaryThreadIsRefused() {
+        assertThrows(IllegalStateException.class,
+                () -> KitDataService.joinOffMainThread(CompletableFuture.completedFuture(null)));
     }
 
     @Test
