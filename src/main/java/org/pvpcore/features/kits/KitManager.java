@@ -445,16 +445,28 @@ public class KitManager {
         return store.loadPublicKitFromDB(id);
     }
 
+    public PublicKitState publicKitState(String id) {
+        return cache.publicState(id);
+    }
+
+    public CompletableFuture<Void> publicKitLoadFuture(String id) {
+        return cache.publicLoad(id);
+    }
+
     /**
-     * Seeds bundled starter contents for declared public kits missing contents.
+     * Seeds bundled starter contents once every declared public kit has a known state.
      * With {@code onlyIfNoneExisting}, seeds nothing unless no declared kit has
-     * contents yet (fresh-install shape). Returns how many kits were seeded.
+     * contents (fresh-install shape); otherwise seeds only confirmed-missing kits.
      */
-    public int seedStarterPublicKits(boolean onlyIfNoneExisting) {
+    public CompletableFuture<Integer> seedStarterPublicKits(boolean onlyIfNoneExisting) {
         java.util.List<String> declaredIds = getPublicKitList().stream().map(kit -> kit.id).toList();
-        return onlyIfNoneExisting
-                ? StarterKits.seedIfNoPublicContents(this, declaredIds)
-                : StarterKits.seedMissing(this, declaredIds);
+        java.util.List<CompletableFuture<Void>> loads =
+                declaredIds.stream().map(this::loadPublicKitFromDB).toList();
+        return CompletableFuture
+                .allOf(loads.toArray(CompletableFuture[]::new))
+                .handle((unused, error) -> onlyIfNoneExisting
+                        ? StarterKits.seedIfNoPublicContents(this, declaredIds)
+                        : StarterKits.seedMissing(this, declaredIds));
     }
 
     public void deletePublicKit(String id) {

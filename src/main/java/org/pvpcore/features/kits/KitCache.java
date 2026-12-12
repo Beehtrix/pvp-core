@@ -34,6 +34,9 @@ final class KitCache {
 
     private final Map<String, Entry> kits = new ConcurrentHashMap<>();
     private final AtomicLong revisions = new AtomicLong();
+    private final Map<String, PublicKitState> publicStates = new ConcurrentHashMap<>();
+    private final Map<String, java.util.concurrent.CompletableFuture<Void>> publicLoads = new ConcurrentHashMap<>();
+    private final AtomicLong configGeneration = new AtomicLong();
     // Exposed by getPublicKitList() and iterated from async snapshot reads while the main
     // thread registers/removes public kits; a plain ArrayList throws ConcurrentModificationException.
     private final List<PublicKit> publicKits = new CopyOnWriteArrayList<>();
@@ -161,6 +164,52 @@ final class KitCache {
             kits.remove(IDUtil.getPublicKitId(kit.id));
         }
         publicKits.clear();
+        // A load started under the old configuration must not publish into the new one.
+        configGeneration.incrementAndGet();
+        publicStates.replaceAll((id, state) -> PublicKitState.UNLOADED);
+        publicLoads.values().forEach(future ->
+                future.completeExceptionally(new java.util.concurrent.CancellationException("public kits reloaded")));
+        publicLoads.clear();
+    }
+
+    long configGeneration() {
+        return configGeneration.get();
+    }
+
+    PublicKitState publicState(String id) {
+        return publicStates.getOrDefault(id, PublicKitState.UNLOADED);
+    }
+
+    void markPublicState(String id, PublicKitState state) {
+        publicStates.put(id, state);
+    }
+
+    java.util.concurrent.CompletableFuture<Void> publicLoad(String id) {
+        return publicLoads.get(id);
+    }
+
+    /** Registers {@code created} as the load for {@code id} unless one already exists. */
+    java.util.concurrent.CompletableFuture<Void> registerPublicLoad(String id,
+                                                                    java.util.concurrent.CompletableFuture<Void> created) {
+        java.util.concurrent.CompletableFuture<Void> existing = publicLoads.putIfAbsent(id, created);
+        if (existing != null) {
+            return existing;
+        }
+        markPublicState(id, PublicKitState.LOADING);
+        return created;
+    }
+
+    void finishPublicLoad(String id, PublicKitState state, Throwable failure) {
+        markPublicState(id, state);
+        java.util.concurrent.CompletableFuture<Void> future = publicLoads.remove(id);
+        if (future == null) {
+            return;
+        }
+        if (failure == null) {
+            future.complete(null);
+        } else {
+            future.completeExceptionally(failure);
+        }
     }
 
     boolean hasPublicKit(String id) {

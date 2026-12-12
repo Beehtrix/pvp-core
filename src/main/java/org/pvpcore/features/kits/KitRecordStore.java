@@ -292,8 +292,51 @@ final class KitRecordStore {
         return loadKitEntryFromDB(IDUtil.getECId(uuid, slot), KitContents.ENDERCHEST_SIZE);
     }
 
+    /**
+     * Queues the public-kit read on the storage worker and tracks its lifecycle state. Callers
+     * may join the returned future from any thread: publication happens on the server thread.
+     */
     CompletableFuture<Void> loadPublicKitFromDB(String id) {
-        return loadKitEntryFromDB(IDUtil.getPublicKitId(id), KitContents.INVENTORY_SIZE);
+        String key = IDUtil.getPublicKitId(id);
+        CompletableFuture<Void> existing = cache.publicLoad(id);
+        if (existing != null) {
+            return existing;
+        }
+        CompletableFuture<Void> created = new CompletableFuture<>();
+        if (cache.registerPublicLoad(id, created) != created) {
+            return cache.publicLoad(id);
+        }
+        long config = cache.configGeneration();
+        long captured = generation(key);
+        storageWork.<String>supply(() -> readStoredData(key)).whenComplete((data, error) -> {
+            if (error != null) {
+                cache.finishPublicLoad(id, PublicKitState.FAILED, error);
+                return;
+            }
+            try {
+                context.plugin().getServer().getScheduler().runTask(context.plugin(),
+                        () -> finishPublicKitLoad(id, key, data, captured, config));
+            } catch (IllegalStateException disabled) {
+                cache.finishPublicLoad(id, PublicKitState.UNLOADED, disabled); // plugin disabled
+            }
+        });
+        return created;
+    }
+
+    /** Server thread only: publishes one public kit and records its terminal state. */
+    private void finishPublicKitLoad(String id, String key, String data, long captured, long config) {
+        if (cache.configGeneration() != config) {
+            return; // reloaded: the old future was already cancelled, never publish into the new registry
+        }
+        KitPublish.Outcome outcome = KitPublish.publish(cache, generations, key, data,
+                KitContents.INVENTORY_SIZE, captured, logger);
+        switch (outcome) {
+            case PUBLISHED -> cache.finishPublicLoad(id, PublicKitState.LOADED, null);
+            case ABSENT -> cache.finishPublicLoad(id, PublicKitState.MISSING, null);
+            case CORRUPT -> cache.finishPublicLoad(id, PublicKitState.FAILED,
+                    new IllegalStateException("Corrupt public kit: " + id));
+            case DISCARDED -> cache.finishPublicLoad(id, PublicKitState.UNLOADED, null);
+        }
     }
 
     boolean deleteCachedKit(String id) {

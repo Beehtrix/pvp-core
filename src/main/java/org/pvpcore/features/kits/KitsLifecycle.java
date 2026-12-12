@@ -155,12 +155,15 @@ final class KitsLifecycle {
                 try {
                     KitManager seededManager = Kits.context.kitManager();
                     if (seededManager != null) {
-                        int seeded = seededManager.seedStarterPublicKits(true);
-                        if (seeded > 0) {
-                            Kits.plugin.getLogger().info("Kits: seeded " + seeded
-                                    + " starter public kit(s); no public kit contents existed."
-                                    + " Remove ids under publickits in kits/config.yml to stop seeding.");
-                        }
+                        // Seeds only after every public kit reached a known state; a slow load
+                        // must never make existing contents look missing.
+                        seededManager.seedStarterPublicKits(true).thenAccept(seeded -> {
+                            if (seeded > 0) {
+                                Kits.plugin.getLogger().info("Kits: seeded " + seeded
+                                        + " starter public kit(s); no public kit contents existed."
+                                        + " Remove ids under publickits in kits/config.yml to stop seeding.");
+                            }
+                        });
                     }
                 } catch (RuntimeException seedingFailure) {
                     Kits.plugin.getLogger().log(Level.WARNING,

@@ -97,9 +97,9 @@ public class PerPlayerKitCommand implements CommandExecutor, TabCompleter {
                 org.pvpcore.commands.kits.KitsCommands.lang().send(sender, "error.module-disabled");
                 return true;
             }
-            int seeded = km.seedStarterPublicKits(false);
-            org.pvpcore.commands.kits.KitsCommands.lang().send(sender, "command.autosetup-done",
-                    "count", String.valueOf(seeded));
+            km.seedStarterPublicKits(false).thenAccept(seeded ->
+                    org.pvpcore.commands.kits.KitsCommands.lang().send(sender, "command.autosetup-done",
+                            "count", String.valueOf(seeded)));
             return true;
         }
         org.pvpcore.commands.kits.KitsCommands.lang().sendNoPrefix(sender, "command.perplayerkit-usage-autosetup");
