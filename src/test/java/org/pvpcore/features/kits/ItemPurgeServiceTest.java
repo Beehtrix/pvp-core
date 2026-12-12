@@ -41,6 +41,17 @@ class ItemPurgeServiceTest {
     }
 
     @Test
+    void truncatedDataIsRejectedInsteadOfSalvaged() {
+        byte[] bytes = java.util.Base64.getDecoder().decode(
+                Serializer.itemStackArrayToBase64(new ItemStack[]{new ItemStack(Material.STONE)}));
+        String data = java.util.Base64.getEncoder()
+                .encodeToString(java.util.Arrays.copyOf(bytes, bytes.length - 3));
+
+        org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+                () -> ItemPurgeService.process(data, Material.STONE));
+    }
+
+    @Test
     void noMatchIsNoOp() throws Exception {
         String data = Serializer.itemStackArrayToBase64(new ItemStack[]{new ItemStack(Material.DIAMOND)});
 

@@ -178,7 +178,9 @@ public class PerPlayerKitCommand implements CommandExecutor, TabCompleter {
                 }
             }
 
-            new LegacyDatabaseImporter(dbFile, sender).importData();
+            java.io.File legacyDb = dbFile;
+            org.bukkit.Bukkit.getScheduler().runTaskAsynchronously(plugin,
+                    () -> new LegacyDatabaseImporter(legacyDb, sender).importData());
             return true;
         }
 

@@ -26,6 +26,8 @@ public final class StorageWorkQueue implements AutoCloseable {
     });
     private final Logger logger;
     private final long drainTimeoutSeconds;
+    /** False when close() could not prove the worker stopped; callers must not tear down under it. */
+    private volatile boolean terminatedSafely = true;
 
     public StorageWorkQueue(Logger logger) {
         this(logger, 30);
@@ -58,12 +60,14 @@ public final class StorageWorkQueue implements AutoCloseable {
             executor.execute(new QueuedTask<>(future, work, onDiscard));
         } catch (RejectedExecutionException rejected) {
             // The write was accepted by the caller but never queued: same outcome as a
-            // never-started task, so the recovery handler still journals it exactly once.
-            future.completeExceptionally(rejected);
+            // never-started task, so the recovery handler still journals it exactly once -
+            // and before the future resolves, so the failure never precedes the journal.
             try {
                 onDiscard.onDiscard();
             } catch (RuntimeException handlerFailure) {
                 logger.log(Level.SEVERE, "Storage recovery handler failed on rejected submission", handlerFailure);
+            } finally {
+                future.completeExceptionally(rejected);
             }
         }
         return future.whenComplete((value, error) -> {
@@ -128,13 +132,20 @@ public final class StorageWorkQueue implements AutoCloseable {
         // flag is restored only afterwards, or this wait would abort immediately.
         try {
             if (!executor.awaitTermination(drainTimeoutSeconds, TimeUnit.SECONDS)) {
+                terminatedSafely = false;
                 logger.severe("Storage worker did not terminate; shutdown is not safe");
             }
         } catch (InterruptedException e) {
             interrupted = true;
+            terminatedSafely = false;
             logger.severe("Interrupted while waiting for the storage worker; shutdown is not safe");
         } finally {
             if (interrupted) Thread.currentThread().interrupt();
         }
+    }
+
+    /** True when close() proved the storage worker terminated. */
+    public boolean isTerminatedSafely() {
+        return terminatedSafely;
     }
 }

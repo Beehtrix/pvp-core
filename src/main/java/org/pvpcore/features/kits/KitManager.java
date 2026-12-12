@@ -299,6 +299,9 @@ public class KitManager {
         KitCache.Mutation mutation = cache.beginMutation(key, prepared);
         CompletableFuture<Void> write = store.saveKitToDB(key, mutation.contents());
         trackWrite(cache, mutation, write, () -> reloadFromStorage(key, KitContents.INVENTORY_SIZE));
+        write.whenComplete((unused, error) -> {
+            if (error == null) cache.markPublicState(id, PublicKitState.LOADED);
+        });
         String savedId = id;
         reportWhenWritten(context.plugin(), player.getUniqueId(), write, (recipient, ok) -> {
             if (ok) {
@@ -321,6 +324,7 @@ public class KitManager {
         ItemStack[] prepared = KitContents.prepare(contents, false);
         if (prepared == null) return false;
         cacheKit(IDUtil.getPublicKitId(id), prepared);
+        cache.markPublicState(id, PublicKitState.LOADED); // contents are now present, regardless of the DB write
         return true;
     }
 
@@ -474,24 +478,29 @@ public class KitManager {
 
     public void deletePublicKit(String id) {
         String key = IDUtil.getPublicKitId(id);
-        if (!deleteCached(key, KitContents.INVENTORY_SIZE)) {
+        if (!deleteCached(key, KitContents.INVENTORY_SIZE,
+                () -> cache.markPublicState(id, PublicKitState.MISSING))) {
             store.deletePublicKit(id);
+            cache.markPublicState(id, PublicKitState.MISSING);
         }
     }
 
     public boolean deleteKit(UUID uuid, int slot) {
-        return deleteCached(IDUtil.getPlayerKitId(uuid, slot), KitContents.INVENTORY_SIZE);
+        return deleteCached(IDUtil.getPlayerKitId(uuid, slot), KitContents.INVENTORY_SIZE, () -> { });
     }
 
     public boolean deleteEnderchest(UUID uuid, int slot) {
-        return deleteCached(IDUtil.getECId(uuid, slot), KitContents.ENDERCHEST_SIZE);
+        return deleteCached(IDUtil.getECId(uuid, slot), KitContents.ENDERCHEST_SIZE, () -> { });
     }
 
-    private boolean deleteCached(String id, int size) {
+    private boolean deleteCached(String id, int size, Runnable onCommitted) {
         if (!cache.contains(id)) return false;
         KitCache.Mutation mutation = cache.beginMutation(id, null);
         CompletableFuture<Void> write = store.queueDelete(id);
         trackWrite(cache, mutation, write, () -> reloadFromStorage(id, size));
+        write.whenComplete((unused, error) -> {
+            if (error == null) onCommitted.run();
+        });
         return true;
     }
 

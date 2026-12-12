@@ -33,17 +33,18 @@ final class KitPublish {
         if (!generations.isCurrent(id, captured)) {
             return Outcome.DISCARDED;
         }
-        if (!KitRecordStore.isStoredData(data)) {
-            return Outcome.ABSENT;
+        if (!KitRecordStore.isStoredData(data) || "deleted".equals(data)) {
+            return Outcome.ABSENT; // no row, tombstone, or the legacy deleted marker
         }
         try {
-            ItemStack[] decoded = KitRecordStore.decodeKit(data, size);
-            if (decoded == null) {
-                return Outcome.ABSENT;
+            if (org.pvpcore.util.kits.Serializer.declaredItemCount(data) == 0) {
+                return Outcome.ABSENT; // legacy "deleted" payload stored as an empty array
             }
+            ItemStack[] decoded = org.pvpcore.util.kits.Serializer.decodeItemArrayStrict(data, size);
             cache.cacheKit(id, decoded);
             return Outcome.PUBLISHED;
         } catch (IOException e) {
+            // Never publish salvaged or partial contents: corrupt is not absent.
             logger.warning("Cannot load kit " + id + ": " + e.getMessage());
             return Outcome.CORRUPT;
         }

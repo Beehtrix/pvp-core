@@ -215,6 +215,27 @@ public final class Serializer {
     }
 
     /**
+     * Declared slot count from the header, without constructing items. Returns -1 for the
+     * legacy Java-serialization format. Throws when the data is not decodable at all.
+     */
+    public static int declaredItemCount(String data) throws IOException {
+        if (data == null || data.isEmpty()) {
+            throw new IOException("item data is empty");
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(data);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("item data is not valid base64", e);
+        }
+        if (bytes.length < 4) {
+            throw new IOException("item data is too short to contain a length header");
+        }
+        int marker = new DataInputStream(new ByteArrayInputStream(bytes)).readInt();
+        return marker < 0 ? -1 : marker;
+    }
+
+    /**
      * Structure-only validation for imports: Base64, declared count, expected inventory
      * dimension, framing and payload boundaries. Never constructs {@link ItemStack}s, so it is
      * safe on an asynchronous thread. Handles both the Paper byte format and the legacy

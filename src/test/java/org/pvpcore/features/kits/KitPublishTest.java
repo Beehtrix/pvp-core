@@ -67,6 +67,27 @@ class KitPublishTest {
     }
 
     @Test
+    void garbageIsCorruptNotAbsent() {
+        KitCache cache = new KitCache();
+        StorageGenerations generations = new StorageGenerations();
+
+        assertEquals(KitPublish.Outcome.CORRUPT, KitPublish.publish(
+                cache, generations, "k", "!!!not-base64!!!", 41, generations.get("k"), logger));
+    }
+
+    @Test
+    void tombstonesAndEmptyArraysAreAbsent() {
+        KitCache cache = new KitCache();
+        StorageGenerations generations = new StorageGenerations();
+        String empty = Serializer.itemStackArrayToBase64(new ItemStack[0]);
+
+        assertEquals(KitPublish.Outcome.ABSENT, KitPublish.publish(
+                cache, generations, "k", "!delete", 41, generations.get("k"), logger));
+        assertEquals(KitPublish.Outcome.ABSENT, KitPublish.publish(
+                cache, generations, "k", empty, 41, generations.get("k"), logger));
+    }
+
+    @Test
     void publishingFromAWorkerThreadIsRejected() throws Exception {
         KitCache cache = new KitCache();
         StorageGenerations generations = new StorageGenerations();

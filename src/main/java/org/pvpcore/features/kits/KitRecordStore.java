@@ -37,6 +37,14 @@ final class KitRecordStore {
     private final Logger logger;
     private final Map<String, String> failedWrites = new ConcurrentHashMap<>();
     private final StorageGenerations generations = new StorageGenerations();
+    /** Publications waiting for their bounded slice of the server thread. */
+    private static final int PUBLIC_KIT_DECODE_BATCH = 10;
+    private final java.util.Queue<Publication> publications = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private final java.util.concurrent.atomic.AtomicBoolean publicationScheduled =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    private record Publication(String id, Runnable work) {
+    }
     /** Recovery files still on disk and the kit ids they may contain (see replayRecoveryFiles). */
     private final Map<Path, ConcurrentHashMap<String, String>> recoveryEntries = new ConcurrentHashMap<>();
 
@@ -317,12 +325,7 @@ final class KitRecordStore {
                 cache.finishPublicLoad(id, PublicKitState.FAILED, error);
                 return;
             }
-            try {
-                context.plugin().getServer().getScheduler().runTask(context.plugin(),
-                        () -> finishPublicKitLoad(id, key, data, captured, config));
-            } catch (IllegalStateException disabled) {
-                cache.finishPublicLoad(id, PublicKitState.UNLOADED, disabled); // plugin disabled
-            }
+            enqueuePublication(id, () -> finishPublicKitLoad(id, key, data, captured, config));
         });
         return created;
     }
@@ -340,6 +343,45 @@ final class KitRecordStore {
             case CORRUPT -> cache.finishPublicLoad(id, PublicKitState.FAILED,
                     new IllegalStateException("Corrupt public kit: " + id));
             case DISCARDED -> cache.finishPublicLoad(id, PublicKitState.UNLOADED, null);
+        }
+    }
+
+    /**
+     * Publications are drained a bounded number per tick, so 5,000 configured public kits
+     * cannot all decode in one tick.
+     */
+    private void enqueuePublication(String id, Runnable work) {
+        publications.add(new Publication(id, work));
+        schedulePublications();
+    }
+
+    private void schedulePublications() {
+        if (!publicationScheduled.compareAndSet(false, true)) return;
+        try {
+            context.plugin().getServer().getScheduler().runTask(context.plugin(), this::drainPublications);
+        } catch (IllegalStateException disabled) {
+            publicationScheduled.set(false);
+            failPublications(disabled);
+        }
+    }
+
+    private void drainPublications() {
+        try {
+            for (int i = 0; i < PUBLIC_KIT_DECODE_BATCH; i++) {
+                Publication next = publications.poll();
+                if (next == null) break;
+                next.work().run();
+            }
+        } finally {
+            publicationScheduled.set(false);
+            if (!publications.isEmpty()) schedulePublications();
+        }
+    }
+
+    private void failPublications(Throwable failure) {
+        Publication next;
+        while ((next = publications.poll()) != null) {
+            cache.finishPublicLoad(next.id(), PublicKitState.UNLOADED, failure);
         }
     }
 
@@ -363,6 +405,10 @@ final class KitRecordStore {
     void shutdown(FileConfiguration config) {
         // close() returns only after the storage worker terminated, so failedWrites below is final.
         storageWork.close();
+        if (!storageWork.isTerminatedSafely()) {
+            logger.severe("Storage worker did not terminate; skipping the recovery file so it cannot race a live worker");
+            return;
+        }
         if (!failedWrites.isEmpty()) {
             YamlConfiguration recovery = new YamlConfiguration();
             // SQLite is the only backend; the old config key never existed and wrote null.

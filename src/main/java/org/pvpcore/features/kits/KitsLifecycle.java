@@ -333,8 +333,15 @@ final class KitsLifecycle {
         quietShutdown("BroadcastManager",   BroadcastManager::shutdown);
         quietShutdown("GUI",                org.pvpcore.gui.kits.GUI::shutdown);
 
-        // 5. Close storage last.
-        closeDatabaseConnection(kits);
+        // 5. Close storage last, unless the storage worker could not be proven dead: closing
+        // the connection under live work would be worse than leaking it during shutdown.
+        if (Kits.context != null && Kits.context.storageWork() != null
+                && !Kits.context.storageWork().isTerminatedSafely()) {
+            if (Kits.plugin != null) Kits.plugin.getLogger().severe(
+                    "Storage worker did not terminate; leaving the database connection open");
+        } else {
+            closeDatabaseConnection(kits);
+        }
         Kits.storageManager = null;
 
         // 6. Clear static state so the old classloader can be GC'd on /reload.

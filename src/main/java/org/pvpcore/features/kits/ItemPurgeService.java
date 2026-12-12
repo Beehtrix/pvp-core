@@ -161,7 +161,9 @@ public class ItemPurgeService {
 
     /** The item work for one record: decode, strip, re-encode. Must run on the server thread. */
     static PurgeIntent process(String data, Material target) throws java.io.IOException {
-        ItemStack[] contents = Serializer.itemStackArrayFromBase64(data);
+        // Strict decode: a truncated or malformed record must abort the entry, never be
+        // written back as a salvaged partial inventory.
+        ItemStack[] contents = Serializer.decodeItemArrayStrict(data, -1);
         int removed = ItemPurger.purgeContents(contents, target);
         if (removed == 0) {
             return new PurgeIntent(Action.NONE, null, null, 0);
@@ -190,10 +192,13 @@ public class ItemPurgeService {
         }
         try {
             return org.bukkit.Bukkit.getScheduler()
-                    .callSyncMethod(kitManager.context().plugin(), work::get).get();
+                    .callSyncMethod(kitManager.context().plugin(), work::get)
+                    .get(10, java.util.concurrent.TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while purging items", e);
+        } catch (java.util.concurrent.TimeoutException e) {
+            throw new IllegalStateException("Timed out waiting for the server thread to purge items", e);
         } catch (java.util.concurrent.ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RuntimeException runtime) throw runtime;
