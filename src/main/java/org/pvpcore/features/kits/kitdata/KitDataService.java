@@ -73,10 +73,19 @@ public class KitDataService {
 
     private final StorageManager storage;
     private final KitManager kitManager;
+    private final java.util.function.Consumer<String> invalidator;
 
     public KitDataService(StorageManager storage, KitManager kitManager) {
+        this(storage, kitManager, id -> {
+            if (kitManager != null) kitManager.invalidate(id);
+        });
+    }
+
+    /** Test seam: lets a test observe which keys an import marks stale without a live KitManager. */
+    KitDataService(StorageManager storage, KitManager kitManager, java.util.function.Consumer<String> invalidator) {
         this.storage = storage;
         this.kitManager = kitManager;
+        this.invalidator = invalidator;
     }
 
     /**
@@ -181,6 +190,11 @@ public class KitDataService {
     /** Writes every item data blob in the snapshot to storage, verbatim. */
     public void applyToStorage(KitDataSnapshot snapshot) {
         runOrdered(() -> {
+            // Queued in the same FIFO task as the writes: a read submitted before this task is
+            // stale and discarded; a read submitted after it runs after the writes and sees them.
+            snapshot.getKitRoomPages().keySet().forEach(page -> invalidator.accept(IDUtil.getKitRoomId(page)));
+            snapshot.getPublicKits().values().forEach(kit -> invalidator.accept(IDUtil.getPublicKitId(kit.id())));
+            snapshot.getPlayerKits().keySet().forEach(invalidator);
             if (storage instanceof SQLite s) {
                 s.runInTransaction(() -> writeAll(snapshot));
             } else {

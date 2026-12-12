@@ -12,6 +12,7 @@ import org.pvpcore.util.kits.IDUtil;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -29,8 +30,7 @@ class KitDataServiceTest {
         MockBukkit.unmock();
     }
 
-    /** DB2-1: a failure partway through an import must not leave earlier entries behind. */
-    @Test
+    /** DB2-1: a failure partway through an import must not leave earlier entries behind. */    @Test
     void failedImportRollsBackEveryWrite() {
         FailingSQLite storage = new FailingSQLite(plugin);
         assertDoesNotThrow(storage::connect);
@@ -61,6 +61,31 @@ class KitDataServiceTest {
         } finally {
             assertDoesNotThrow(reopened::close);
         }
+    }
+
+    /** An import must mark every key it writes as stale so an in-flight load cannot republish. */
+    @Test
+    void importInvalidatesEveryWrittenKey() {
+        SQLite storage = new SQLite(plugin);
+        assertDoesNotThrow(storage::connect);
+        assertDoesNotThrow(storage::init);
+
+        KitDataSnapshot snapshot = new KitDataSnapshot();
+        snapshot.getKitRoomPages().put(0, "page-data");
+        snapshot.getPublicKits().put("testkit", new PublicKitEntry("testkit", "Test", "CHEST", "public-data"));
+        String playerId = IDUtil.getPlayerKitId(UUID.fromString("befc5d95-fd63-4cae-b0f5-7c2fb271c699"), 1);
+        snapshot.getPlayerKits().put(playerId, "player-data");
+        java.util.List<String> invalidated = new java.util.ArrayList<>();
+
+        try {
+            KitDataService service = new KitDataService(storage, null, invalidated::add);
+            service.applyToStorage(snapshot);
+        } finally {
+            assertDoesNotThrow(storage::close);
+        }
+
+        assertEquals(java.util.List.of(IDUtil.getKitRoomId(0), IDUtil.getPublicKitId("testkit"), playerId),
+                invalidated);
     }
 
     /** Delegates the first save, then fails the second so a partial import is observable. */
