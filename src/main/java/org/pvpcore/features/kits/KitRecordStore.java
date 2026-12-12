@@ -317,6 +317,7 @@ final class KitRecordStore {
     }
 
     void shutdown(FileConfiguration config) {
+        // close() returns only after the storage worker terminated, so failedWrites below is final.
         storageWork.close();
         if (!failedWrites.isEmpty()) {
             YamlConfiguration recovery = new YamlConfiguration();

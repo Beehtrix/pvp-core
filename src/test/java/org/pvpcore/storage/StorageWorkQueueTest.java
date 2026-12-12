@@ -2,11 +2,15 @@ package org.pvpcore.storage;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StorageWorkQueueTest {
 
@@ -56,5 +60,70 @@ class StorageWorkQueueTest {
 
         assertEquals(3, recovered.get(),
                 "queued writes discarded on forced shutdown must reach their recovery handler");
+    }
+
+    @Test
+    void interruptedCloseRecoversEveryDiscardedWriteAndCompletesItsFuture() throws Exception {
+        StorageWorkQueue queue = new StorageWorkQueue(Logger.getLogger("test"), 30);
+        CountDownLatch workerStarted = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        queue.run(() -> {
+            workerStarted.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        workerStarted.await();
+
+        AtomicInteger recovered = new AtomicInteger();
+        List<CompletableFuture<Void>> futures = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            futures.add(queue.run(() -> { }, recovered::incrementAndGet));
+        }
+
+        Thread closer = new Thread(queue::close);
+        closer.start();
+        // Let close() enter awaitTermination, then interrupt it.
+        Thread.sleep(200);
+        closer.interrupt();
+        closer.join(5000);
+
+        assertEquals(3, recovered.get());
+        assertTrue(futures.stream().allMatch(CompletableFuture::isDone));
+        assertTrue(futures.stream().allMatch(CompletableFuture::isCompletedExceptionally));
+    }
+
+    @Test
+    void throwingDiscardHandlerDoesNotStopOtherRecoveryHandlers() throws Exception {
+        StorageWorkQueue queue = new StorageWorkQueue(Logger.getLogger("test"), 1);
+        CountDownLatch release = new CountDownLatch(1);
+        queue.run(() -> {
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        AtomicInteger recovered = new AtomicInteger();
+        queue.run(() -> { }, () -> {
+            throw new IllegalStateException("boom");
+        });
+        queue.run(() -> { }, recovered::incrementAndGet);
+
+        queue.close();
+
+        assertEquals(1, recovered.get());
+    }
+
+    @Test
+    void submissionAfterShutdownIsARejectedFailedFutureAndRunsTheDiscardHandler() {
+        StorageWorkQueue queue = new StorageWorkQueue(Logger.getLogger("test"));
+        queue.close();
+        AtomicInteger discarded = new AtomicInteger();
+        CompletableFuture<Void> future = queue.run(() -> { }, discarded::incrementAndGet);
+        assertTrue(future.isCompletedExceptionally());
+        assertEquals(1, discarded.get());
     }
 }
