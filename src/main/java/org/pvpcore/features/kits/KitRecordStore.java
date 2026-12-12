@@ -260,31 +260,36 @@ final class KitRecordStore {
         }
     }
 
-    void loadKitEntryFromDB(String id, int size) {
-        loadKitEntry(id, size, generation(id));
-    }
-
-    private void loadKitEntry(String id, int size, long captured) {
-        // Honor pending failed writes so a stale DB row cannot clobber recovered data.
-        String data = readStoredData(id);
-        if (!isCurrent(id, captured)) return; // a newer write won; discard this snapshot
-        if (!isStoredData(data)) return;
-        try {
-            ItemStack[] decoded = decodeKit(data, size);
-            if (decoded != null) {
-                cache.cacheKit(id, decoded);
+    CompletableFuture<Void> loadKitEntryFromDB(String id, int size) {
+        long captured = generation(id);
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        storageWork.<String>supply(() -> readStoredData(id)).whenComplete((data, error) -> {
+            if (error != null) {
+                done.completeExceptionally(error);
+                return;
             }
-        } catch (IOException e) {
-            logger.warning("Cannot load kit " + id + ": " + e.getMessage());
-        }
+            try {
+                context.plugin().getServer().getScheduler().runTask(context.plugin(), () -> {
+                    try {
+                        KitPublish.publish(cache, generations, id, data, size, captured, logger);
+                        done.complete(null);
+                    } catch (Throwable failure) {
+                        done.completeExceptionally(failure);
+                    }
+                });
+            } catch (IllegalStateException disabled) {
+                done.completeExceptionally(disabled); // plugin disabled: nothing may publish
+            }
+        });
+        return done;
     }
 
-    void loadPlayerKitFromDB(UUID uuid, int slot) {
-        loadKitEntryFromDB(IDUtil.getPlayerKitId(uuid, slot), KitContents.INVENTORY_SIZE);
+    CompletableFuture<Void> loadPlayerKitFromDB(UUID uuid, int slot) {
+        return loadKitEntryFromDB(IDUtil.getPlayerKitId(uuid, slot), KitContents.INVENTORY_SIZE);
     }
 
-    void loadPlayerEnderchestFromDB(UUID uuid, int slot) {
-        loadKitEntryFromDB(IDUtil.getECId(uuid, slot), KitContents.ENDERCHEST_SIZE);
+    CompletableFuture<Void> loadPlayerEnderchestFromDB(UUID uuid, int slot) {
+        return loadKitEntryFromDB(IDUtil.getECId(uuid, slot), KitContents.ENDERCHEST_SIZE);
     }
 
     void loadPlayerDataFromDB(UUID uuid, int max, java.util.function.BiConsumer<String, String> restoreSelections) {
@@ -299,15 +304,10 @@ final class KitRecordStore {
 
     /**
      * Queues the public-kit read on the storage worker so enabling/reloading never blocks the
-     * server thread on the database. The cache is concurrent, so the result is applied there.
+     * server thread on the database; decoding and publication happen on the server thread.
      */
-    void loadPublicKitFromDB(String id) {
-        String key = IDUtil.getPublicKitId(id);
-        long captured = generation(key);
-        storageWork.<Void>supply(() -> {
-            loadKitEntry(key, KitContents.INVENTORY_SIZE, captured);
-            return null;
-        });
+    CompletableFuture<Void> loadPublicKitFromDB(String id) {
+        return loadKitEntryFromDB(IDUtil.getPublicKitId(id), KitContents.INVENTORY_SIZE);
     }
 
     boolean deleteCachedKit(String id) {

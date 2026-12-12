@@ -379,12 +379,12 @@ public class KitManager {
         store.loadPlayerDataFromDB(uuid, maxConfiguredSlots(), (inv, ec) -> restoreSelections(uuid, inv, ec));
     }
 
-    public void loadPlayerKitFromDB(UUID uuid, int slot) {
-        store.loadPlayerKitFromDB(uuid, slot);
+    public CompletableFuture<Void> loadPlayerKitFromDB(UUID uuid, int slot) {
+        return store.loadPlayerKitFromDB(uuid, slot);
     }
 
-    public void loadPlayerEnderchestFromDB(UUID uuid, int slot) {
-        store.loadPlayerEnderchestFromDB(uuid, slot);
+    public CompletableFuture<Void> loadPlayerEnderchestFromDB(UUID uuid, int slot) {
+        return store.loadPlayerEnderchestFromDB(uuid, slot);
     }
 
     public void savePlayerKitsToDB(UUID uuid) {
@@ -425,8 +425,8 @@ public class KitManager {
         store.shutdown(config());
     }
 
-    public void loadPublicKitFromDB(String id) {
-        store.loadPublicKitFromDB(id);
+    public CompletableFuture<Void> loadPublicKitFromDB(String id) {
+        return store.loadPublicKitFromDB(id);
     }
 
     /**
