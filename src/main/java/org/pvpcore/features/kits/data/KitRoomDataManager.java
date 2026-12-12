@@ -66,7 +66,7 @@ public class KitRoomDataManager {
     private volatile long dataGeneration;
 
     private final Object metaLock = new Object();
-    private String pendingMeta;
+    private final KitRoomMetaWriter metaWriter;
     private final File metaFile;
     private final YamlConfiguration metaConfig;
 
@@ -79,6 +79,7 @@ public class KitRoomDataManager {
 
         this.metaFile = new File(plugin.getDataFolder(), "kitroom_meta.yml");
         this.metaConfig = YamlConfiguration.loadConfiguration(metaFile);
+        this.metaWriter = new KitRoomMetaWriter(plugin.getLogger(), this::writeMeta);
 
         for (int i = 0; i < MAX_PAGE_COUNT; i++) {
             ItemStack[] defaultPage = new ItemStack[KitContents.ROOM_SIZE];
@@ -180,25 +181,25 @@ public class KitRoomDataManager {
         for (int i = pageCount; i < MAX_PAGE_COUNT; i++) {
             metaConfig.set("pages." + i, null);
         }
-        synchronized (metaLock) {
-            pendingMeta = metaConfig.saveToString();
-        }
-        if (plugin.isEnabled()) {
-            org.bukkit.Bukkit.getScheduler().runTaskAsynchronously(plugin, this::flushMeta);
-        } else {
-            flushMeta();
-        }
-    }
-
-    private void flushMeta() {
         String text;
         synchronized (metaLock) {
-            text = pendingMeta;
-            pendingMeta = null;
+            text = metaConfig.saveToString();
         }
-        if (text == null) return;
+        metaWriter.submit(text);
+    }
+
+    private void writeMeta(String text) {
         try {
-            java.nio.file.Files.writeString(metaFile.toPath(), text, java.nio.charset.StandardCharsets.UTF_8);
+            java.nio.file.Path target = metaFile.toPath();
+            java.nio.file.Path tmp = target.resolveSibling(metaFile.getName() + ".tmp");
+            java.nio.file.Files.writeString(tmp, text, java.nio.charset.StandardCharsets.UTF_8);
+            try {
+                java.nio.file.Files.move(tmp, target,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException notAtomic) {
+                java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             plugin.getLogger().severe("Could not save kitroom_meta.yml: " + e.getMessage());
         }
@@ -410,7 +411,7 @@ public class KitRoomDataManager {
 
     /** why: static shutdown retained for module disable/reload lifecycle cleanup of singleton-style state. */
     public static void shutdown() {
-        if (instance != null) instance.flushMeta();
+        if (instance != null) instance.metaWriter.close();
         instance = null;
     }
 }
