@@ -174,6 +174,9 @@ public class KitManager {
 
     public StorageWorkQueue storageWork() { return store.storageWork(); }
 
+    /** In-memory writes that have not reached storage yet; the export overlays them. */
+    public Map<String, String> pendingWritesSnapshot() { return store.pendingWritesSnapshot(); }
+
     /** Marks any in-flight read snapshot for {@code id} stale after a direct storage write. */
     public void invalidate(String id) { store.invalidate(id); }
 

@@ -38,6 +38,22 @@ class SQLiteTest {
         }
     }
 
+    @Test
+    void forEachKitDataReadsEveryRowInOneTraversal() {
+        SQLite storage = new SQLite(plugin);
+        assertDoesNotThrow(storage::connect);
+        assertDoesNotThrow(storage::init);
+        try {
+            storage.saveKitDataByID("a", "one");
+            storage.saveKitDataByID("b", "two");
+            java.util.Map<String, String> read = new java.util.HashMap<>();
+            storage.forEachKitData(read::put);
+            assertEquals(java.util.Map.of("a", "one", "b", "two"), read);
+        } finally {
+            assertDoesNotThrow(storage::close);
+        }
+    }
+
     /** Regression for #7: a legitimate stored value must not be mistaken for an error sentinel. */
     @Test
     void literalErrorBlobRoundTrips() {

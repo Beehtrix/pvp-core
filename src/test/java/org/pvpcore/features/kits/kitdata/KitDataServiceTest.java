@@ -173,6 +173,49 @@ class KitDataServiceTest {
                 invalidated);
     }
 
+    @Test
+    void exportUsesOneTraversalAndKeepsCategoriesDistinct() {
+        CountingSQLite storage = new CountingSQLite(plugin);
+        assertDoesNotThrow(storage::connect);
+        assertDoesNotThrow(storage::init);
+        UUID uuid = UUID.fromString("befc5d95-fd63-4cae-b0f5-7c2fb271c699");
+        String playerId = IDUtil.getPlayerKitId(uuid, 1);
+        String ecId = IDUtil.getECId(uuid, 1);
+        try {
+            storage.saveKitDataByID(IDUtil.getKitRoomId(0), "room");
+            storage.saveKitDataByID(IDUtil.getKitRoomId(1), "!delete");
+            storage.saveKitDataByID(IDUtil.getPublicKitId("testkit"), "public");
+            storage.saveKitDataByID(playerId, "player");
+            storage.saveKitDataByID(ecId, "ec");
+
+            KitDataService service = new KitDataService(storage, null);
+            KitDataSnapshot snapshot = service.buildSnapshot(KitDataService.Scope.ALL);
+
+            assertEquals(1, storage.traversals, "one traversal regardless of record count");
+            assertEquals("room", snapshot.getKitRoomPages().get(0));
+            assertFalse(snapshot.getKitRoomPages().containsKey(1), "tombstones are not exported");
+            assertEquals("player", snapshot.getPlayerKits().get(playerId));
+            assertEquals("ec", snapshot.getPlayerKits().get(ecId));
+        } finally {
+            assertDoesNotThrow(storage::close);
+        }
+    }
+
+    /** Counts storage traversals without changing behaviour. */
+    private static final class CountingSQLite extends SQLite {
+        private int traversals;
+
+        CountingSQLite(PluginMock plugin) {
+            super(plugin);
+        }
+
+        @Override
+        public void forEachKitData(java.util.function.BiConsumer<String, String> consumer) {
+            traversals++;
+            super.forEachKitData(consumer);
+        }
+    }
+
     /** Delegates the first save, then fails the second so a partial import is observable. */
     private static final class FailingSQLite extends SQLite {
         private int saves;

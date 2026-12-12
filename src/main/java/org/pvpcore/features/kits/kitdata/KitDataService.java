@@ -118,40 +118,69 @@ public class KitDataService {
 
     private KitDataSnapshot buildSnapshotNow(Scope scope) {
         KitDataSnapshot snapshot = new KitDataSnapshot();
+        boolean room = scope == Scope.ALL || scope == Scope.KITROOM;
+        boolean publicKits = scope == Scope.ALL || scope == Scope.PUBLICKITS;
+        boolean playerKits = scope == Scope.ALL || scope == Scope.PLAYERKITS;
 
-        if (scope == Scope.ALL || scope == Scope.KITROOM) {
-            for (int page = 0; page < KitDataFile.KIT_ROOM_PAGES; page++) {
-                String data = storage.getKitDataByID(IDUtil.getKitRoomId(page));
-                if (isPresent(data)) {
-                    snapshot.getKitRoomPages().put(page, data);
-                }
-            }
-        }
-
-        if (scope == Scope.ALL || scope == Scope.PUBLICKITS) {
+        if (publicKits && kitManager != null) {
+            // Configured kits are exported even when they have no stored item data yet.
             for (PublicKit kit : kitManager.getPublicKitList()) {
-                String data = storage.getKitDataByID(IDUtil.getPublicKitId(kit.id));
                 snapshot.getPublicKits().put(kit.id, new PublicKitEntry(
                         kit.id,
                         kit.name == null ? kit.id : kit.name,
                         kit.icon == null ? "CHEST" : kit.icon.name(),
-                        isPresent(data) ? data : null));
+                        null));
             }
         }
 
-        if (scope == Scope.ALL || scope == Scope.PLAYERKITS) {
-            for (String id : storage.getAllKitIDs()) {
-                if (!IDUtil.isPlayerDataId(id)) {
-                    continue;
-                }
-                String data = storage.getKitDataByID(id);
-                if (isPresent(data)) {
-                    snapshot.getPlayerKits().put(id, data);
-                }
-            }
+        // One traversal for every category; query count does not grow with record count.
+        storage.forEachKitData((id, data) ->
+                applyRecord(snapshot, room, publicKits, playerKits, id, data));
+        if (kitManager != null) {
+            // Journaled writes that have not reached SQLite yet must not export as stale rows.
+            kitManager.pendingWritesSnapshot().forEach((id, data) ->
+                    applyRecord(snapshot, room, publicKits, playerKits, id, data));
         }
-
         return snapshot;
+    }
+
+    private static final String KITROOM_PREFIX = "kitroom";
+    private static final String PUBLIC_PREFIX = "public";
+    /** Tombstones are not exportable contents. */
+    private static final String DELETED_MARKER = "!delete";
+
+    private static void applyRecord(KitDataSnapshot snapshot, boolean room, boolean publicKits,
+                                    boolean playerKits, String id, String data) {
+        String stored = DELETED_MARKER.equals(data) ? null : data;
+        if (room && id.startsWith(KITROOM_PREFIX)) {
+            Integer page = parseIndex(id.substring(KITROOM_PREFIX.length()));
+            if (page != null && page < KitDataFile.KIT_ROOM_PAGES) {
+                if (isPresent(stored)) snapshot.getKitRoomPages().put(page, stored);
+                else snapshot.getKitRoomPages().remove(page);
+            }
+            return;
+        }
+        if (publicKits && id.startsWith(PUBLIC_PREFIX)) {
+            String kitId = id.substring(PUBLIC_PREFIX.length());
+            PublicKitEntry existing = snapshot.getPublicKits().get(kitId);
+            if (existing != null) {
+                snapshot.getPublicKits().put(kitId, new PublicKitEntry(existing.id(), existing.name(),
+                        existing.icon(), isPresent(stored) ? stored : null));
+            }
+            return;
+        }
+        if (playerKits && IDUtil.isPlayerDataId(id)) {
+            if (isPresent(stored)) snapshot.getPlayerKits().put(id, stored);
+            else snapshot.getPlayerKits().remove(id);
+        }
+    }
+
+    private static Integer parseIndex(String suffix) {
+        try {
+            return Integer.valueOf(suffix);
+        } catch (NumberFormatException notANumber) {
+            return null;
+        }
     }
 
     /** Determines what applying the snapshot would overwrite. */

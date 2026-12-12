@@ -42,5 +42,11 @@ public interface StorageManager {
 
     Set<String> getAllKitIDs();
 
+    /**
+     * Visits every stored kit record in one traversal. Used by bulk export so query count does
+     * not grow with the number of records.
+     */
+    void forEachKitData(java.util.function.BiConsumer<String, String> consumer);
+
 }
 

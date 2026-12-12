@@ -141,6 +141,10 @@ final class KitRecordStore {
         }
     }
 
+    Map<String, String> pendingWritesSnapshot() {
+        return Map.copyOf(failedWrites);
+    }
+
     CompletableFuture<Void> retryFailedWrites() {
         List<CompletableFuture<Void>> writes = new ArrayList<>();
         failedWrites.forEach((key, data) -> writes.add(storageWork.run(() -> {
