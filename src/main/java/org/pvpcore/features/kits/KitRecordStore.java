@@ -210,6 +210,8 @@ final class KitRecordStore {
             addPendingWrite(writes, IDUtil.getECId(uuid, i));
         }
         if (writes.isEmpty()) return;
+        Map<String, KitCache.Mutation> mutations = new LinkedHashMap<>();
+        writes.keySet().forEach(key -> mutations.put(key, cache.beginMutation(key, cache.getRaw(key))));
         // Same staleness guarantee as queueWrite: a read in flight is stale from enqueue time.
         writes.keySet().forEach(generations::bump);
         storageWork.run(() -> {
@@ -224,7 +226,10 @@ final class KitRecordStore {
                 failedWrites.remove(key);
                 invalidateRecoveryEntry(key);
             });
-        }, () -> writes.forEach(failedWrites::put));
+        }, () -> writes.forEach(failedWrites::put)).whenComplete((unused, error) -> {
+            if (error == null) mutations.values().forEach(cache::mutationCommitted);
+            else mutations.values().forEach(cache::mutationFailed);
+        });
     }
 
     private void addPendingWrite(Map<String, String> writes, String key) {
@@ -302,12 +307,8 @@ final class KitRecordStore {
         return true;
     }
 
-    boolean deleteKit(UUID uuid, int slot) {
-        return deleteCachedKit(IDUtil.getPlayerKitId(uuid, slot));
-    }
-
-    boolean deleteEnderchest(UUID uuid, int slot) {
-        return deleteCachedKit(IDUtil.getECId(uuid, slot));
+    CompletableFuture<Void> queueDelete(String id) {
+        return queueWrite(id, DELETED);
     }
 
     void deletePublicKit(String id) {
