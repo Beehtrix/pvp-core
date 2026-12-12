@@ -174,6 +174,9 @@ public class KitManager {
 
     public StorageWorkQueue storageWork() { return store.storageWork(); }
 
+    /** Marks any in-flight read snapshot for {@code id} stale after a direct storage write. */
+    public void invalidate(String id) { store.invalidate(id); }
+
     /** Replays failed-write recovery files before any cache load is queued. */
     void replayFailedWrites() {
         store.replayRecoveryFiles();
@@ -225,7 +228,7 @@ public class KitManager {
         }
         String id = enderchest ? IDUtil.getECId(uuid, slot) : IDUtil.getPlayerKitId(uuid, slot);
         KitCache.Mutation mutation = cache.beginMutation(id, prepared);
-        CompletableFuture<Void> write = store.saveKitToDB(id);
+        CompletableFuture<Void> write = store.saveKitToDB(id, mutation.contents());
         trackWrite(cache, mutation, write,
                 () -> reloadFromStorage(id, enderchest ? KitContents.ENDERCHEST_SIZE : KitContents.INVENTORY_SIZE));
         if (silent) {
@@ -265,7 +268,7 @@ public class KitManager {
 
         String id = IDUtil.getPlayerKitId(uuid, slot);
         KitCache.Mutation mutation = cache.beginMutation(id, prepared);
-        CompletableFuture<Void> write = store.saveKitToDB(id);
+        CompletableFuture<Void> write = store.saveKitToDB(id, mutation.contents());
         trackWrite(cache, mutation, write, () -> reloadFromStorage(id, KitContents.INVENTORY_SIZE));
         return new KitSaveResult(true, write);
     }
@@ -281,7 +284,7 @@ public class KitManager {
         }
         String key = IDUtil.getPublicKitId(id);
         KitCache.Mutation mutation = cache.beginMutation(key, prepared);
-        CompletableFuture<Void> write = store.savePublicKitToDB(id);
+        CompletableFuture<Void> write = store.saveKitToDB(key, mutation.contents());
         trackWrite(cache, mutation, write, () -> reloadFromStorage(key, KitContents.INVENTORY_SIZE));
         String savedId = id;
         reportWhenWritten(context.plugin(), player.getUniqueId(), write, (recipient, ok) -> {
@@ -474,11 +477,11 @@ public class KitManager {
     }
 
     /**
-     * The cached contents without copying, or null. For rendering only (GUI cards, previews):
-     * it avoids cloning up to 41 stacks per slot per redraw. Callers must never modify it.
+     * An owned copy of the cached contents, or null. Kept as a separate name from {@link #get}
+     * for rendering call sites; it no longer exposes the internal array.
      */
     public ItemStack[] peek(KitKind kind, UUID uuid, int slot) {
-        return cache.getRaw(kind.id(uuid, slot));
+        return KitContents.copy(cache.getRaw(kind.id(uuid, slot)));
     }
 
     /** Read-only view of a premade kit, see {@link #peek}. */

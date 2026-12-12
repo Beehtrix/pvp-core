@@ -94,12 +94,15 @@ public final class StorageWorkQueue implements AutoCloseable {
         int recovered = 0;
         for (Runnable task : neverStarted) {
             if (!(task instanceof QueuedTask<?> queued)) continue;
-            queued.future().completeExceptionally(new CancellationException("storage queue shut down"));
+            // The recovery handler runs before the future resolves, so a caller that sees the
+            // failure can rely on the write having been journaled.
             try {
                 queued.onDiscard().onDiscard();
                 recovered++;
             } catch (RuntimeException handlerFailure) {
                 logger.log(Level.SEVERE, "Storage recovery handler failed", handlerFailure);
+            } finally {
+                queued.future().completeExceptionally(new CancellationException("storage queue shut down"));
             }
         }
         logger.warning("Storage work queue forced shut down: " + neverStarted.size()
@@ -109,6 +112,7 @@ public final class StorageWorkQueue implements AutoCloseable {
     @Override
     public void close() {
         executor.shutdown();
+        boolean interrupted = false;
         try {
             // Every already-submitted write must reach a terminal state before the storage
             // layer closes: either it runs, or its discard handler journals it for recovery.
@@ -116,18 +120,21 @@ public final class StorageWorkQueue implements AutoCloseable {
                 discardRemaining(executor.shutdownNow());
             }
         } catch (InterruptedException e) {
+            interrupted = true;
             discardRemaining(executor.shutdownNow());
-            Thread.currentThread().interrupt();
         }
         // The active worker must be gone before the recovery file is written or SQLite closes,
-        // otherwise it could still update failedWrites or touch the connection.
+        // otherwise it could still update failedWrites or touch the connection. The interrupt
+        // flag is restored only afterwards, or this wait would abort immediately.
         try {
             if (!executor.awaitTermination(drainTimeoutSeconds, TimeUnit.SECONDS)) {
                 logger.severe("Storage worker did not terminate; shutdown is not safe");
             }
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            interrupted = true;
             logger.severe("Interrupted while waiting for the storage worker; shutdown is not safe");
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 }

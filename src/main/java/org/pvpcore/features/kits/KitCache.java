@@ -55,31 +55,35 @@ final class KitCache {
     }
 
     Mutation beginMutation(String id, ItemStack[] desired) {
-        long revision = revisions.incrementAndGet();
         ItemStack[] owned = KitContents.copy(desired);
+        long[] assigned = new long[1];
+        // Revision assignment and entry replacement are one per-key atomic operation, so an
+        // older revision can never replace a newer desired state.
         kits.compute(id, (key, previous) -> {
+            assigned[0] = revisions.incrementAndGet();
             Entry base = previous == null ? Entry.unknown() : previous;
-            return new Entry(owned, revision, base.committed(), base.committedRevision(), base.committedKnown());
+            return new Entry(owned, assigned[0], base.committed(), base.committedRevision(), base.committedKnown());
         });
-        return new Mutation(id, revision, KitContents.copy(desired));
+        return new Mutation(id, assigned[0], KitContents.copy(owned));
     }
 
     void mutationCommitted(Mutation mutation) {
         kits.computeIfPresent(mutation.id(), (key, entry) -> {
-            if (mutation.contents() == null) {
-                // A committed delete is a known absence; drop the entry so contains() stays honest.
-                return entry.desiredRevision() == mutation.revision() ? null : entry;
-            }
             if (mutation.revision() <= entry.committedRevision()) return entry;
-            return new Entry(entry.desired(), entry.desiredRevision(),
-                    KitContents.copy(mutation.contents()), mutation.revision(), true);
+            boolean ownsDesired = entry.desiredRevision() == mutation.revision();
+            return new Entry(
+                    ownsDesired ? mutation.contents() : entry.desired(),
+                    entry.desiredRevision(),
+                    KitContents.copy(mutation.contents()),
+                    mutation.revision(),
+                    true);
         });
     }
 
     void mutationFailed(Mutation mutation) {
         kits.computeIfPresent(mutation.id(), (key, entry) -> {
             if (entry.desiredRevision() != mutation.revision()) return entry;
-            if (!entry.committedKnown() || entry.committed() == null) return null;
+            if (!entry.committedKnown()) return null; // unknown baseline: caller reloads from storage
             return new Entry(KitContents.copy(entry.committed()), entry.committedRevision(),
                     entry.committed(), entry.committedRevision(), true);
         });
@@ -87,13 +91,10 @@ final class KitCache {
 
     /**
      * Publishes a loaded (or externally rewritten) value as committed. Takes ownership of a
-     * prepared or decoded snapshot; outward reads always copy it.
+     * prepared or decoded snapshot; outward reads always copy it. A null value is a known
+     * absence, not an unknown entry.
      */
     void cacheKit(String id, ItemStack[] kit) {
-        if (kit == null) {
-            kits.remove(id);
-            return;
-        }
         long revision = revisions.incrementAndGet();
         ItemStack[] owned = KitContents.copy(kit);
         kits.put(id, new Entry(owned, revision, owned, revision, true));

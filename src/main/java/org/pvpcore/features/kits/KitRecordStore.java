@@ -95,6 +95,11 @@ final class KitRecordStore {
         return generations.get(id);
     }
 
+    /** Makes any read snapshot captured for {@code id} stale. */
+    void invalidate(String id) {
+        generations.bump(id);
+    }
+
     boolean isCurrent(String id, long captured) {
         return generations.isCurrent(id, captured);
     }
@@ -185,7 +190,12 @@ final class KitRecordStore {
     }
 
     CompletableFuture<Void> saveKitToDB(String key) {
-        ItemStack[] snapshot = KitContents.copy(cache.getRaw(key));
+        return saveKitToDB(key, cache.getRaw(key));
+    }
+
+    /** Persists exactly this snapshot, never whatever the cache happens to hold later. */
+    CompletableFuture<Void> saveKitToDB(String key, ItemStack[] contents) {
+        ItemStack[] snapshot = KitContents.copy(contents);
         if (snapshot == null) return CompletableFuture.completedFuture(null);
         String data = Serializer.itemStackArrayToBase64(snapshot);
         return queueWrite(key, data);

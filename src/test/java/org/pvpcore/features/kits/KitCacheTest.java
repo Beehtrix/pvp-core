@@ -177,6 +177,20 @@ class KitCacheTest {
     }
 
     @Test
+    void failedSaveAgainstKnownAbsenceRestoresKnownAbsence() {
+        KitCache cache = new KitCache();
+        cache.cacheKit("k", null);
+        assertTrue(cache.isKnown("k"));
+        assertFalse(cache.contains("k"));
+
+        KitCache.Mutation mutation = cache.beginMutation("k", kit(Material.STONE));
+        cache.mutationFailed(mutation);
+
+        assertTrue(cache.isKnown("k"), "a known-absent baseline must not degrade to unknown");
+        assertNull(cache.getRaw("k"));
+    }
+
+    @Test
     void peekPublicKitReturnsACopy() {
         KitCache cache = new KitCache();
         cache.cacheKit(org.pvpcore.util.kits.IDUtil.getPublicKitId("pk"), kit(Material.STONE));

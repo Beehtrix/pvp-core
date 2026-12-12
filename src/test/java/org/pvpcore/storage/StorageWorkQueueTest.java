@@ -67,32 +67,43 @@ class StorageWorkQueueTest {
         StorageWorkQueue queue = new StorageWorkQueue(Logger.getLogger("test"), 30);
         CountDownLatch workerStarted = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch workerDone = new CountDownLatch(1);
         queue.run(() -> {
             workerStarted.countDown();
             try {
                 release.await();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+            } finally {
+                workerDone.countDown();
             }
         });
         workerStarted.await();
 
         AtomicInteger recovered = new AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean interruptedAfter = new java.util.concurrent.atomic.AtomicBoolean();
         List<CompletableFuture<Void>> futures = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
             futures.add(queue.run(() -> { }, recovered::incrementAndGet));
         }
 
-        Thread closer = new Thread(queue::close);
+        Thread closer = new Thread(() -> {
+            queue.close();
+            interruptedAfter.set(Thread.currentThread().isInterrupted());
+        });
         closer.start();
-        // Let close() enter awaitTermination, then interrupt it.
-        Thread.sleep(200);
+        // Deterministic: interrupt only once close() is actually blocked in awaitTermination.
+        while (closer.getState() != Thread.State.WAITING && closer.getState() != Thread.State.TIMED_WAITING) {
+            Thread.onSpinWait();
+        }
         closer.interrupt();
         closer.join(5000);
 
         assertEquals(3, recovered.get());
         assertTrue(futures.stream().allMatch(CompletableFuture::isDone));
         assertTrue(futures.stream().allMatch(CompletableFuture::isCompletedExceptionally));
+        assertTrue(interruptedAfter.get(), "close() must preserve the caller's interrupt status");
+        assertEquals(0, workerDone.getCount(), "close() must not return before the worker terminated");
     }
 
     @Test
