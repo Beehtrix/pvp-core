@@ -9,34 +9,94 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * In-memory kit cache and public-kit registry. Package-private helper owned by {@link KitManager};
  * not exposed through {@link KitsContext}.
+ * <p>
+ * Each entry tracks both the visible (desired) contents and the last contents known to have
+ * reached storage (committed), with monotonic revisions. A failed optimistic write may only
+ * roll back while its own revision still owns the desired contents.
  */
 final class KitCache {
-    private final Map<String, ItemStack[]> kits = new ConcurrentHashMap<>();
+
+    /** Token for one optimistic write; carries the contents that write persists. */
+    record Mutation(String id, long revision, ItemStack[] contents) {
+    }
+
+    private record Entry(ItemStack[] desired, long desiredRevision,
+                         ItemStack[] committed, long committedRevision, boolean committedKnown) {
+        static Entry unknown() {
+            return new Entry(null, 0, null, 0, false);
+        }
+    }
+
+    private final Map<String, Entry> kits = new ConcurrentHashMap<>();
+    private final AtomicLong revisions = new AtomicLong();
     // Exposed by getPublicKitList() and iterated from async snapshot reads while the main
     // thread registers/removes public kits; a plain ArrayList throws ConcurrentModificationException.
     private final List<PublicKit> publicKits = new CopyOnWriteArrayList<>();
 
     ItemStack[] getRaw(String id) {
-        return kits.get(id);
+        Entry entry = kits.get(id);
+        return entry == null ? null : entry.desired();
     }
 
     boolean contains(String id) {
-        return kits.containsKey(id);
+        Entry entry = kits.get(id);
+        return entry != null && entry.desired() != null;
+    }
+
+    /** True when the committed state (present or absent) is known, not merely unloaded. */
+    boolean isKnown(String id) {
+        Entry entry = kits.get(id);
+        return entry != null && entry.committedKnown();
+    }
+
+    Mutation beginMutation(String id, ItemStack[] desired) {
+        long revision = revisions.incrementAndGet();
+        ItemStack[] owned = KitContents.copy(desired);
+        kits.compute(id, (key, previous) -> {
+            Entry base = previous == null ? Entry.unknown() : previous;
+            return new Entry(owned, revision, base.committed(), base.committedRevision(), base.committedKnown());
+        });
+        return new Mutation(id, revision, KitContents.copy(desired));
+    }
+
+    void mutationCommitted(Mutation mutation) {
+        kits.computeIfPresent(mutation.id(), (key, entry) -> {
+            if (mutation.contents() == null) {
+                // A committed delete is a known absence; drop the entry so contains() stays honest.
+                return entry.desiredRevision() == mutation.revision() ? null : entry;
+            }
+            if (mutation.revision() <= entry.committedRevision()) return entry;
+            return new Entry(entry.desired(), entry.desiredRevision(),
+                    KitContents.copy(mutation.contents()), mutation.revision(), true);
+        });
+    }
+
+    void mutationFailed(Mutation mutation) {
+        kits.computeIfPresent(mutation.id(), (key, entry) -> {
+            if (entry.desiredRevision() != mutation.revision()) return entry;
+            if (!entry.committedKnown() || entry.committed() == null) return null;
+            return new Entry(KitContents.copy(entry.committed()), entry.committedRevision(),
+                    entry.committed(), entry.committedRevision(), true);
+        });
     }
 
     /**
-     * Takes ownership of a prepared or decoded snapshot; outward reads always copy it.
+     * Publishes a loaded (or externally rewritten) value as committed. Takes ownership of a
+     * prepared or decoded snapshot; outward reads always copy it.
      */
     void cacheKit(String id, ItemStack[] kit) {
         if (kit == null) {
             kits.remove(id);
             return;
         }
-        kits.put(id, kit);
+        long revision = revisions.incrementAndGet();
+        ItemStack[] owned = KitContents.copy(kit);
+        kits.put(id, new Entry(owned, revision, owned, revision, true));
     }
 
     /**
@@ -46,9 +106,15 @@ final class KitCache {
     void updateCachedKit(String id, ItemStack[] kit) {
         if (kit == null) {
             kits.remove(id);
-        } else {
-            kits.computeIfPresent(id, (key, oldKit) -> KitContents.copy(kit));
+            return;
         }
+        kits.computeIfPresent(id, (key, entry) -> {
+            long revision = revisions.incrementAndGet();
+            ItemStack[] owned = KitContents.copy(kit);
+            boolean noPendingWrite = entry.desiredRevision() == entry.committedRevision();
+            return new Entry(noPendingWrite ? owned : entry.desired(), entry.desiredRevision(),
+                    owned, revision, true);
+        });
     }
 
     void remove(String id) {
@@ -97,18 +163,19 @@ final class KitCache {
     }
 
     boolean hasPublicKit(String id) {
-        return kits.containsKey(IDUtil.getPublicKitId(id));
+        return contains(IDUtil.getPublicKitId(id));
     }
 
     ItemStack[] getPublicKit(String id) {
-        return KitContents.copy(kits.get(IDUtil.getPublicKitId(id)));
+        return KitContents.copy(kits.get(IDUtil.getPublicKitId(id)) == null
+                ? null : kits.get(IDUtil.getPublicKitId(id)).desired());
     }
 
     ItemStack[] peekPublicKit(String id) {
-        return kits.get(IDUtil.getPublicKitId(id));
+        return KitContents.copy(getRaw(IDUtil.getPublicKitId(id)));
     }
 
     ItemStack[] getItemStackArrayById(String id) {
-        return KitContents.copy(kits.get(id));
+        return KitContents.copy(getRaw(id));
     }
 }

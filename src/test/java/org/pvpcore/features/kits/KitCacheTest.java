@@ -2,7 +2,10 @@ package org.pvpcore.features.kits;
 
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockbukkit.mockbukkit.MockBukkit;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -14,9 +17,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class KitCacheTest {
+
+    @BeforeEach
+    void setUp() {
+        MockBukkit.mock();
+    }
+
+    @AfterEach
+    void tearDown() {
+        MockBukkit.unmock();
+    }
 
     /** Regression for C2-09: async snapshot readers must not race public-kit writes. */
     @Test
@@ -87,5 +102,87 @@ class KitCacheTest {
                 "public kit list should be empty after clear");
         assertFalse(cache.hasPublicKit("alpha"),
                 "cached public-kit contents should be evicted on clear");
+    }
+
+    private static ItemStack[] kit(Material material) {
+        return new ItemStack[]{new ItemStack(material)};
+    }
+
+    @Test
+    void olderFailedSaveDoesNotRollBackNewerSuccessfulSave() {
+        KitCache cache = new KitCache();
+        cache.cacheKit("k", kit(Material.STONE));
+        KitCache.Mutation a = cache.beginMutation("k", kit(Material.DIRT));
+        KitCache.Mutation b = cache.beginMutation("k", kit(Material.GOLD_INGOT));
+
+        cache.mutationFailed(a);
+        cache.mutationCommitted(b);
+
+        assertEquals(Material.GOLD_INGOT, cache.getRaw("k")[0].getType());
+    }
+
+    @Test
+    void olderSuccessfulSaveUpdatesCommittedWithoutReplacingNewerDesiredValue() {
+        KitCache cache = new KitCache();
+        cache.cacheKit("k", kit(Material.STONE));
+        KitCache.Mutation a = cache.beginMutation("k", kit(Material.DIRT));
+        KitCache.Mutation b = cache.beginMutation("k", kit(Material.GOLD_INGOT));
+
+        cache.mutationCommitted(a);
+        assertEquals(Material.GOLD_INGOT, cache.getRaw("k")[0].getType(), "still shows the newer desired value");
+
+        cache.mutationFailed(b);
+        assertEquals(Material.DIRT, cache.getRaw("k")[0].getType(), "restores A's committed value, not STONE");
+    }
+
+    @Test
+    void latestFailedSaveRestoresCommittedContents() {
+        KitCache cache = new KitCache();
+        cache.cacheKit("k", kit(Material.STONE));
+        KitCache.Mutation a = cache.beginMutation("k", kit(Material.DIRT));
+
+        cache.mutationFailed(a);
+
+        assertEquals(Material.STONE, cache.getRaw("k")[0].getType());
+    }
+
+    @Test
+    void twoFailuresDoNotLeaveTheFirstOptimisticValue() {
+        KitCache cache = new KitCache();
+        cache.cacheKit("k", kit(Material.STONE));
+        KitCache.Mutation a = cache.beginMutation("k", kit(Material.DIRT));
+        KitCache.Mutation b = cache.beginMutation("k", kit(Material.GOLD_INGOT));
+
+        cache.mutationFailed(a);
+        cache.mutationFailed(b);
+
+        assertEquals(Material.STONE, cache.getRaw("k")[0].getType());
+    }
+
+    @Test
+    void failedDeleteRestoresCommittedContents() {
+        KitCache cache = new KitCache();
+        cache.cacheKit("k", kit(Material.STONE));
+        KitCache.Mutation del = cache.beginMutation("k", null);
+
+        cache.mutationFailed(del);
+
+        assertEquals(Material.STONE, cache.getRaw("k")[0].getType());
+    }
+
+    @Test
+    void unloadedEntryIsNotAKnownAbsence() {
+        KitCache cache = new KitCache();
+        assertFalse(cache.isKnown("never-loaded"));
+    }
+
+    @Test
+    void peekPublicKitReturnsACopy() {
+        KitCache cache = new KitCache();
+        cache.cacheKit(org.pvpcore.util.kits.IDUtil.getPublicKitId("pk"), kit(Material.STONE));
+
+        cache.peekPublicKit("pk")[0] = null;
+
+        assertNotNull(cache.peekPublicKit("pk")[0]);
     }
 }
