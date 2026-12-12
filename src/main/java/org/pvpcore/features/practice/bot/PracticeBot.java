@@ -174,16 +174,16 @@ public final class PracticeBot {
         }
         ItemStack one = stack.clone();
         one.setAmount(1);
-        if (BotDecisions.totemGoesToOffhand(settings.isAutoShield())) {
-            inventory.setItemInOffHand(one);
-        } else {
-            inventory.setItemInMainHand(one);
-        }
         stack.setAmount(stack.getAmount() - 1);
         if (stack.getAmount() <= 0) {
             inventory.setItem(source, null);
         } else {
             inventory.setItem(source, stack);
+        }
+        if (BotDecisions.totemGoesToOffhand(settings.isAutoShield())) {
+            inventory.setItemInOffHand(one);
+        } else {
+            inventory.setItemInMainHand(one);
         }
     }
 

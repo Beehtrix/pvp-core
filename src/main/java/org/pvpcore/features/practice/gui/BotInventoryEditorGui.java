@@ -114,6 +114,13 @@ public final class BotInventoryEditorGui extends GuiScreen {
                 raw -> raw >= 0 && raw < BotSettings.KIT_SLOTS, topSize(),
                 this::onTopClick, null);
         chest.setOnGlobalDrag(event -> {
+            for (int raw : event.getRawSlots()) {
+                if (raw >= 0 && raw < topSize()
+                        && !(raw >= 0 && raw < BotSettings.KIT_SLOTS)) {
+                    event.setCancelled(true);
+                    return;
+                }
+            }
             ItemStack cursor = event.getCursor();
             boolean touchedTemplate = false;
             for (int raw : event.getRawSlots()) {
@@ -134,7 +141,9 @@ public final class BotInventoryEditorGui extends GuiScreen {
         if (raw < 0 || raw >= BotSettings.KIT_SLOTS) {
             return;
         }
-        if (event.getAction() == org.bukkit.event.inventory.InventoryAction.MOVE_TO_OTHER_INVENTORY) {
+        if (event.getAction() == org.bukkit.event.inventory.InventoryAction.MOVE_TO_OTHER_INVENTORY
+                || event.getAction() == org.bukkit.event.inventory.InventoryAction.HOTBAR_SWAP
+                || event.getClick() == org.bukkit.event.inventory.ClickType.SWAP_OFFHAND) {
             event.setCancelled(true);
             return;
         }
@@ -144,8 +153,10 @@ public final class BotInventoryEditorGui extends GuiScreen {
             event.setCancelled(true);
             refresh();
         } else if (template[raw] != null) {
-            // Never pull a template item into the player's inventory.
+            // Empty cursor: clear the template slot; never pull into the player's inventory.
+            template[raw] = null;
             event.setCancelled(true);
+            refresh();
         }
     }
 }

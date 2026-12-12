@@ -17,21 +17,21 @@ import org.pvpcore.features.practice.world.PocketDimensionManager;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
-/** Owns practice sessions, the bot registry and entry/exit flows. Server thread only. */
+/** Owns practice sessions, the bot registry and entry/exit flows. Session/bot maps are concurrent (packet-thread reads). */
 public final class PracticeManager {
 
     private final Plugin plugin;
     private final PracticeConfig config;
     private final PocketDimensionManager dimension;
-    private final Map<UUID, PracticeSession> sessions = new HashMap<>();
-    private final Map<UUID, PracticeBot> bots = new HashMap<>();
+    private final Map<UUID, PracticeSession> sessions = new ConcurrentHashMap<>();
+    private final Map<UUID, PracticeBot> bots = new ConcurrentHashMap<>();
     private final Set<UUID> returning = new HashSet<>();
     private BotNmsBridge bridge;
     private java.util.function.Consumer<UUID> sessionEndHook = id -> { };
@@ -250,6 +250,9 @@ public final class PracticeManager {
         bridge.remove(old);
         target.setBot(null);
         Bukkit.getScheduler().runTask(plugin, () -> {
+            if (sessions.get(target.ownerId()) != target) {
+                return;
+            }
             PracticeBot fresh = bridge.spawn(target);
             if (fresh != null) {
                 fresh.finishRespawn();

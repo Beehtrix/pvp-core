@@ -150,6 +150,9 @@ final class ProfileFeatureCommands {
                         + ", teleports blocked=" + combat.enforcementBlockTeleports()
                         + ", kit actions blocked=" + combat.enforcementBlockKitActions() + ")");
 
+        featureLine(sender, "Practice bot", plugin.practice() == null ? "unavailable"
+                : plugin.practice().available() ? "enabled" : "disabled in practice/config.yml");
+
         featureLine(sender, "World generator", plugin.generation() == null ? "unavailable"
                 : plugin.generation().isEnabled() ? "enabled (pvp-core:DESERT, pvp-core:PLAINS)"
                         : "disabled in worldgen/config.yml");

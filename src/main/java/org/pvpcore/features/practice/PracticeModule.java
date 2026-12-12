@@ -31,6 +31,7 @@ public final class PracticeModule implements PvPCoreModule {
     private PracticeCommand command;
     private PocketDimensionManager dimension;
     private PracticeManager manager;
+    private BotNmsBridge bridge;
     private PracticeListener listener;
     private org.bukkit.scheduler.BukkitTask botTickTask;
     private Object pingListener;
@@ -64,8 +65,14 @@ public final class PracticeModule implements PvPCoreModule {
         }
         if (config.enabled()) {
             dimension = new PocketDimensionManager(plugin, config);
+            // Bukkit forbids createWorld() during startup; runTask defers to the next tick.
+            plugin.getServer().getScheduler().runTask(plugin, () -> {
+                if (dimension != null) {
+                    dimension.initializeWorld();
+                }
+            });
             manager = new PracticeManager(plugin, config, dimension);
-            BotNmsBridge bridge = new BotNmsBridge(manager,
+            bridge = new BotNmsBridge(manager,
                     NmsClassResolver.defaultResolver(getClass().getClassLoader()));
             manager.setBridge(bridge);
             bridge.resolve();
@@ -109,6 +116,7 @@ public final class PracticeModule implements PvPCoreModule {
             manager.endAll(EndReason.DISABLE);
             manager = null;
         }
+        bridge = null;
         if (listener != null) {
             HandlerList.unregisterAll(listener);
             listener = null;
@@ -125,21 +133,16 @@ public final class PracticeModule implements PvPCoreModule {
 
     @Override
     public void reload() {
-        PracticeConfig reloaded = PracticeConfig.load(plugin);
-        boolean wasEnabled = config != null && config.enabled();
-        config = reloaded;
-        if (wasEnabled && !reloaded.enabled() && manager != null) {
+        if (manager != null) {
             manager.endAll(EndReason.RELOAD);
         }
-        if (manager != null) {
-            messages = new PracticeMessages(Messages.load(plugin,
-                    new File(plugin.getDataFolder(), "messages.yml"), "messages.yml"));
-        }
+        disable();
+        enable(plugin);
     }
 
     /** True when the feature is enabled and its dependencies resolved. */
     public boolean available() {
-        return config != null && config.enabled();
+        return config != null && config.enabled() && (bridge == null || bridge.isAvailable());
     }
 
     public PracticeConfig config() {
@@ -171,16 +174,25 @@ public final class PracticeModule implements PvPCoreModule {
             return;
         }
         switch (sub) {
-            case LOCAL -> manager.start(player, PracticeMode.LOCAL);
+            case LOCAL -> {
+                if (!config.localSpawnEnabled()) {
+                    messages.unavailable(player, "local spawn disabled in practice/config.yml");
+                    return;
+                }
+                manager.start(player, PracticeMode.LOCAL);
+            }
             case VOID -> manager.start(player, PracticeMode.VOID);
             case RESET -> manager.resetArena(player);
             case LEAVE -> manager.leave(player);
             case OPEN -> {
                 if (manager.session(player.getUniqueId()) != null) {
                     manager.openGui(player);
+                } else if (config.voidDefaultEnabled()) {
+                    manager.start(player, PracticeMode.VOID);
+                } else if (!config.localSpawnEnabled()) {
+                    messages.unavailable(player, "local spawn disabled in practice/config.yml");
                 } else {
-                    manager.start(player, config.voidDefaultEnabled()
-                            ? PracticeMode.VOID : PracticeMode.LOCAL);
+                    manager.start(player, PracticeMode.LOCAL);
                 }
             }
         }

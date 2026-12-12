@@ -118,6 +118,9 @@ public final class CombatManager {
         if (playerId == null || !config.enabled()) {
             return;
         }
+        if (tagVeto.test(playerId, playerId)) {
+            return;
+        }
         UUID opponent = getSession(playerId).map(CombatSession::opponentId).orElse(null);
         if (opponent != null && tagVeto.test(playerId, opponent)) {
             return;

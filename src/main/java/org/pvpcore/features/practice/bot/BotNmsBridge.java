@@ -2,6 +2,7 @@ package org.pvpcore.features.practice.bot;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -217,6 +218,7 @@ public final class BotNmsBridge {
             return null;
         }
         UUID uuid = PracticeBot.uuidFor(session.ownerId(), session.gridSlot());
+        PracticeBot bot = null;
         Object handle = null;
         try {
             Object server = Bukkit.getServer().getClass().getMethod("getServer").invoke(Bukkit.getServer());
@@ -231,7 +233,7 @@ public final class BotNmsBridge {
             bukkit.setMetadata(PracticeModule.BOT_METADATA,
                     new org.bukkit.metadata.FixedMetadataValue(manager.plugin(), true));
             int entityId = (int) getId.invoke(handle);
-            PracticeBot bot = new PracticeBot(uuid, entityId, bukkit, anchor);
+            bot = new PracticeBot(uuid, entityId, bukkit, anchor);
             bot.setHandle(handle);
             bot.setBridge(this);
             bot.setSettings(session.settings());
@@ -264,6 +266,9 @@ public final class BotNmsBridge {
                 }
             }
             manager.unregisterBotByUuid(uuid);
+            if (bot != null) {
+                deletePlayerData(bot);
+            }
             return null;
         }
     }
@@ -279,7 +284,26 @@ public final class BotNmsBridge {
             sendPacket(online, playerInfoListed.invoke(bot.uuid(), false));
         }
         if (owner != null) {
-            owner.hidePlayer(plugin, bot.bukkit());
+            // Owner only loses the tab-list entry; the bot must stay visible to them.
+            sendPacket(owner, playerInfoListed.invoke(bot.uuid(), false));
+        }
+    }
+
+    /** Hides a bot from a late-joining viewer (hide + unlist); no-op if unavailable. */
+    public void hideBotFrom(PracticeBot bot, Player viewer) {
+        if (!available || bot == null || viewer == null || manager == null
+                || viewer.equals(bot.bukkit())) {
+            return;
+        }
+        Plugin plugin = manager.plugin();
+        if (plugin == null) {
+            return;
+        }
+        try {
+            viewer.hidePlayer(plugin, bot.bukkit());
+            sendPacket(viewer, playerInfoListed.invoke(bot.uuid(), false));
+        } catch (Throwable failure) {
+            LOG.fine("practice: hide bot from late joiner failed: " + describe(failure));
         }
     }
 
@@ -299,11 +323,13 @@ public final class BotNmsBridge {
                 }
                 removePlayer.invoke(playerList, handle);
                 discard.invoke(handle);
-                deletePlayerData(bot);
             }
         } catch (Throwable failure) {
             LOG.warning("practice: bot removal failed: " + describe(failure));
         } finally {
+            if (handle != null) {
+                deletePlayerData(bot);
+            }
             if (manager != null) {
                 manager.unregisterBot(bot);
             }
@@ -342,7 +368,7 @@ public final class BotNmsBridge {
         try {
             if (using) {
                 Object hand = bot.bukkit() != null
-                        && !bot.bukkit().getInventory().getItemInOffHand().getType().isAir()
+                        && bot.bukkit().getInventory().getItemInOffHand().getType() == Material.SHIELD
                         ? offHand : mainHand;
                 startUsingItem.invoke(bot.handle(), hand);
             } else {
