@@ -20,6 +20,7 @@ package org.pvpcore.listeners.kits;
 
 import org.pvpcore.features.kits.KitManager;
 import org.pvpcore.features.kits.KitsContext;
+import org.pvpcore.features.kits.PublicKitState;
 import org.pvpcore.util.kits.LocationAccess;
 import org.pvpcore.util.kits.LocationFeature;
 import org.pvpcore.util.kits.RekitKitResolver;
@@ -43,6 +44,14 @@ public class AutoRekitListener implements Listener {
     private final KitsContext kits;
     private final Map<UUID, BukkitTask> pendingRespawns = new java.util.concurrent.ConcurrentHashMap<>();
     private final Set<String> warnedMissingKits = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** One token per player's pending rekit continuation; a newer attempt supersedes an older one. */
+    private final Map<UUID, Integer> rekitAttempts = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicInteger attemptCounter =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    private enum KitOutcome {
+        APPLIED, DEFERRED, MISSING, FAILED
+    }
 
     public AutoRekitListener(Plugin plugin, KitsContext kits) {
         this.plugin = plugin;
@@ -72,6 +81,7 @@ public class AutoRekitListener implements Listener {
     private void cancelRespawn(Player player) {
         BukkitTask task = pendingRespawns.remove(player.getUniqueId());
         if (task != null) task.cancel();
+        rekitAttempts.remove(player.getUniqueId());
     }
 
     /** Cancels all pending rekit respawns when the kits module tears down. */
@@ -79,6 +89,7 @@ public class AutoRekitListener implements Listener {
         for (BukkitTask task : pendingRespawns.values()) task.cancel();
         pendingRespawns.clear();
         warnedMissingKits.clear();
+        rekitAttempts.clear();
     }
 
     @EventHandler
@@ -107,23 +118,81 @@ public class AutoRekitListener implements Listener {
             }
         }
         String configured = RekitKitResolver.resolveKit(mappings, player.getWorld().getName(), regions);
-        if (configured == null || !giveConfiguredPublicKit(player, km, configured, path)) {
+        KitOutcome outcome = configured == null
+                ? KitOutcome.MISSING
+                : giveConfiguredPublicKit(player, km, configured, path);
+        if (outcome == KitOutcome.MISSING) {
             KitManager.KitReference ref = km.getLastKitReference(player.getUniqueId());
             if (ref != null && player.hasPermission(ref.publicId() == null ? "perplayerkit.kit" : "perplayerkit.publickit"))
                 km.loadLastKit(player);
         }
-        if (kits.config().getBoolean(path + ".restore-enderchest", false)
+        // A deferred kit restores the ender chest when it applies; failed kits must not touch
+        // the inventory at all.
+        if ((outcome == KitOutcome.APPLIED || outcome == KitOutcome.MISSING)
+                && kits.config().getBoolean(path + ".restore-enderchest", false)
                 && player.hasPermission("perplayerkit.enderchest")) km.restoreLastEnderchest(player);
     }
 
-    private boolean giveConfiguredPublicKit(Player player, KitManager km, String configured, String path) {
-        if (km == null || !player.hasPermission("perplayerkit.publickit")) return false;
+    private KitOutcome giveConfiguredPublicKit(Player player, KitManager km, String configured, String path) {
+        if (km == null || !player.hasPermission("perplayerkit.publickit")) return KitOutcome.MISSING;
         String id = km.getPublicKitList().stream().map(kit -> kit.id)
                 .filter(key -> key.equalsIgnoreCase(configured)).findFirst().orElse(configured);
-        if (km.hasPublicKit(id)) return km.loadPublicKitSilent(player, id);
-        if (warnedMissingKits.add(path + ":" + configured)) plugin.getLogger().warning(path
-                + " is configured to give public kit '" + configured + "' but that kit has no saved contents. "
-                + "Using the player's last loaded kit instead.");
-        return false;
+        switch (km.publicKitState(id)) {
+            case LOADED:
+                return km.loadPublicKitSilent(player, id) ? KitOutcome.APPLIED : KitOutcome.FAILED;
+            case UNLOADED:
+            case LOADING:
+                deferRekit(player, km, id, path);
+                return KitOutcome.DEFERRED;
+            case FAILED:
+                warnOnce(path + ":failed:" + id, path + " could not load public kit '" + configured
+                        + "'; keeping the player's inventory.");
+                return KitOutcome.FAILED;
+            case MISSING:
+            default:
+                warnOnce(path + ":missing:" + configured, path
+                        + " is configured to give public kit '" + configured + "' but that kit has no saved contents. "
+                        + "Using the player's last loaded kit instead.");
+                return KitOutcome.MISSING;
+        }
+    }
+
+    /**
+     * One-shot continuation on the public-kit load future. It re-checks the player and the
+     * selection instead of polling, and expires after a bounded wait.
+     */
+    private void deferRekit(Player player, KitManager km, String id, String path) {
+        UUID uuid = player.getUniqueId();
+        int attempt = attemptCounter.incrementAndGet();
+        rekitAttempts.put(uuid, attempt);
+        KitManager.KitReference expected = km.getLastKitReference(uuid);
+        // For UNLOADED this also starts the load we are waiting on.
+        km.loadPublicKitFromDB(id).whenComplete((unused, error) ->
+                plugin.getServer().getScheduler().runTask(plugin, () -> {
+                    if (!Integer.valueOf(attempt).equals(rekitAttempts.remove(uuid))) {
+                        return; // superseded by a newer attempt or expired
+                    }
+                    Player current = plugin.getServer().getPlayer(uuid);
+                    if (current == null || current.isDead()) return;
+                    if (km.getLastKitReference(uuid) != expected) {
+                        return; // a newer manual selection wins over the delayed rekit
+                    }
+                    if (km.publicKitState(id) != PublicKitState.LOADED) {
+                        warnOnce(path + ":failed:" + id, path + " could not load public kit '" + id
+                                + "'; keeping the player's inventory.");
+                        return;
+                    }
+                    km.loadPublicKitSilent(current, id);
+                    if (kits.config().getBoolean(path + ".restore-enderchest", false)
+                            && current.hasPermission("perplayerkit.enderchest")) {
+                        km.restoreLastEnderchest(current);
+                    }
+                }));
+        plugin.getServer().getScheduler().runTaskLater(plugin,
+                () -> rekitAttempts.remove(uuid, attempt), 100L);
+    }
+
+    private void warnOnce(String key, String message) {
+        if (warnedMissingKits.add(key)) plugin.getLogger().warning(message);
     }
 }
