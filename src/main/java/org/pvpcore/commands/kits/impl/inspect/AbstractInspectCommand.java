@@ -39,7 +39,7 @@ public abstract class AbstractInspectCommand implements CommandExecutor, TabComp
 
     protected abstract void openInspectGui(Player inspector, UUID targetUuid, int slot);
 
-    protected abstract void loadSlotFromDB(UUID targetUuid, int slot);
+    protected abstract java.util.concurrent.CompletableFuture<Void> loadSlotFromDB(UUID targetUuid, int slot);
 
     protected abstract String missingDataKey();
 
@@ -90,7 +90,7 @@ public abstract class AbstractInspectCommand implements CommandExecutor, TabComp
                     return targetOnlineFuture.thenCompose(targetOnline -> {
                         CompletableFuture<Void> loadFuture = targetOnline
                                 ? CompletableFuture.completedFuture(null)
-                                : CompletableFuture.runAsync(() -> loadSlotFromDB(targetUuid, slot));
+                                : loadSlotFromDB(targetUuid, slot);
 
                         return loadFuture.thenRun(() -> Bukkit.getScheduler().runTask(plugin, () -> {
                             Player currentSender = Bukkit.getPlayer(senderUuid);

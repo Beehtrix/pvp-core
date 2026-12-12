@@ -292,20 +292,6 @@ final class KitRecordStore {
         return loadKitEntryFromDB(IDUtil.getECId(uuid, slot), KitContents.ENDERCHEST_SIZE);
     }
 
-    void loadPlayerDataFromDB(UUID uuid, int max, java.util.function.BiConsumer<String, String> restoreSelections) {
-        for (int slot = 1; slot <= max; slot++) {
-            loadPlayerKitFromDB(uuid, slot);
-        }
-        for (int slot = 1; slot <= max; slot++) {
-            loadPlayerEnderchestFromDB(uuid, slot);
-        }
-        restoreSelections.accept(readStoredData(KitSelection.kitKey(uuid)), readStoredData(KitSelection.enderchestKey(uuid)));
-    }
-
-    /**
-     * Queues the public-kit read on the storage worker so enabling/reloading never blocks the
-     * server thread on the database; decoding and publication happen on the server thread.
-     */
     CompletableFuture<Void> loadPublicKitFromDB(String id) {
         return loadKitEntryFromDB(IDUtil.getPublicKitId(id), KitContents.INVENTORY_SIZE);
     }

@@ -386,7 +386,13 @@ public class KitManager {
     }
 
     public void loadPlayerDataFromDB(UUID uuid) {
-        store.loadPlayerDataFromDB(uuid, maxConfiguredSlots(), (inv, ec) -> restoreSelections(uuid, inv, ec));
+        // The session loader reads config and publishes cache state on the server thread.
+        if (Bukkit.isPrimaryThread()) {
+            sessions.loadPlayerDataAsync(uuid);
+            return;
+        }
+        context.plugin().getServer().getScheduler().runTask(context.plugin(),
+                () -> sessions.loadPlayerDataAsync(uuid));
     }
 
     public CompletableFuture<Void> loadPlayerKitFromDB(UUID uuid, int slot) {

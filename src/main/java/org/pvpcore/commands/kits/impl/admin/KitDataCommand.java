@@ -314,8 +314,9 @@ public class KitDataCommand implements CommandExecutor, TabCompleter {
                 .filter(importedOwners::contains)
                 .toList();
         if (!toRefresh.isEmpty()) {
-            Bukkit.getScheduler().runTaskAsynchronously(plugin,
-                    () -> toRefresh.forEach(uuid -> org.pvpcore.commands.kits.KitsCommands.km().loadPlayerDataFromDB(uuid)));
+            // Runs on the main thread (see the runOnMain block above); the loader itself reads
+            // on the storage worker and publishes on the server thread.
+            toRefresh.forEach(uuid -> org.pvpcore.commands.kits.KitsCommands.km().loadPlayerDataFromDB(uuid));
         }
     }
 
