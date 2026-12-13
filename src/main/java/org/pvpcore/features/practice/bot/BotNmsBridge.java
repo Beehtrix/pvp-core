@@ -261,6 +261,9 @@ public final class BotNmsBridge {
                         + " (still " + bukkit.getGameMode() + "); an auth plugin may be cancelling"
                         + " gamemode changes for the bot - bot spawned anyway but may take no damage");
             }
+            // Creative spawn also leaves Entity.invulnerable set; the gamemode
+            // change alone doesn't clear it, and it silently blocks all damage.
+            bukkit.setInvulnerable(false);
             isolate(bot, session);
             org.pvpcore.features.practice.gui.BotInventoryMapping.applyKit(
                     bukkit.getInventory(), session.settings().kitContents());
