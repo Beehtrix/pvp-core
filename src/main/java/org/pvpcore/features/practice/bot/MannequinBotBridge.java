@@ -54,15 +54,13 @@ public class MannequinBotBridge {
                     m.setDescription(null);
                     m.setProfile(ResolvableProfile.resolvableProfile().uuid(uuid).name(name).build());
                     m.setImmovable(immovable);
-                    var equipment = m.getEquipment();
-                    if (equipment != null) {
-                        for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HAND,
-                                EquipmentSlot.OFF_HAND, EquipmentSlot.FEET, EquipmentSlot.LEGS,
-                                EquipmentSlot.CHEST, EquipmentSlot.HEAD}) {
-                            equipment.setDropChance(slot, 0f);
-                        }
-                    }
+                    // No equipment drop chances here: drop-chance setters reject non-Mob
+                    // entities and a Mannequin is not a Mob. Gear-not-scattered on death
+                    // is guaranteed by PracticeListener clearing EntityDeathEvent drops.
                 });
+        if (mannequin == null) {
+            return null;
+        }
         PracticeBot bot = new PracticeBot(uuid, mannequin.getEntityId(), mannequin.getUniqueId(),
                 mannequin, anchor);
         bot.setBridge(this);
