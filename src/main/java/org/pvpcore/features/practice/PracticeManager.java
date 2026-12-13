@@ -7,10 +7,10 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.util.Vector;
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.features.combat.CombatTagFeature;
-import org.pvpcore.features.practice.bot.BotNmsBridge;
-import org.pvpcore.features.practice.bot.NmsClassResolver;
+import org.pvpcore.features.practice.bot.MannequinBotBridge;
 import org.pvpcore.features.practice.bot.PracticeBot;
 import org.pvpcore.features.practice.config.PracticeConfig;
+import org.pvpcore.features.practice.gui.BotInventoryMapping;
 import org.pvpcore.features.practice.model.BotSettings;
 import org.pvpcore.features.practice.model.PracticeSession;
 import org.pvpcore.features.practice.world.PocketDimensionManager;
@@ -33,7 +33,7 @@ public final class PracticeManager {
     private final Map<UUID, PracticeSession> sessions = new ConcurrentHashMap<>();
     private final Map<UUID, PracticeBot> bots = new ConcurrentHashMap<>();
     private final Set<UUID> returning = new HashSet<>();
-    private BotNmsBridge bridge;
+    private MannequinBotBridge bridge;
     private java.util.function.Consumer<UUID> sessionEndHook = id -> { };
 
     public PracticeManager(Plugin plugin, PracticeConfig config, PocketDimensionManager dimension) {
@@ -50,11 +50,11 @@ public final class PracticeManager {
         return plugin;
     }
 
-    public BotNmsBridge bridge() {
+    public MannequinBotBridge bridge() {
         return bridge;
     }
 
-    public void setBridge(BotNmsBridge bridge) {
+    public void setBridge(MannequinBotBridge bridge) {
         this.bridge = bridge;
     }
 
@@ -212,12 +212,25 @@ public final class PracticeManager {
         }
     }
 
-    public void unregisterBotByUuid(UUID uuid) {
-        bots.remove(uuid);
-    }
-
     public boolean isBot(UUID id) {
         return bots.containsKey(id);
+    }
+
+    /** Bot whose mannequin entity UUID matches; derived at lookup time so respawn leaves no stale mapping. */
+    public PracticeBot botByEntityUuid(UUID entityUuid) {
+        if (entityUuid == null) {
+            return null;
+        }
+        for (PracticeBot bot : bots.values()) {
+            if (entityUuid.equals(bot.entityUuid())) {
+                return bot;
+            }
+        }
+        return null;
+    }
+
+    public boolean isBotEntity(UUID entityUuid) {
+        return botByEntityUuid(entityUuid) != null;
     }
 
     public PracticeSession sessionOfBot(UUID botId) {
@@ -276,16 +289,18 @@ public final class PracticeManager {
         }
     }
 
-    /** Summons the session bot through the NMS bridge. */
+    /** Summons the session bot through the mannequin bridge. */
     public void summon(Player owner) {
         PracticeSession session = sessions.get(owner.getUniqueId());
         if (session == null || session.bot() != null) {
             return;
         }
-        if (bridge == null || !bridge.isAvailable()) {
-            messages(owner, "unavailable", bridge == null ? "bot bridge not loaded"
-                    : bridge.unavailableReason());
+        if (bridge == null) {
+            messages(owner, "unavailable", "bot bridge not loaded");
             return;
+        }
+        if (BotInventoryMapping.isEmpty(session.settings().kitContents())) {
+            session.settings().setKitContents(BotInventoryMapping.starterKit(), "starter");
         }
         PracticeBot bot = bridge.spawn(session);
         if (bot != null) {

@@ -16,4 +16,9 @@ class PracticeBotIdentityTest {
         assertNotEquals(PracticeBot.uuidFor(owner, 0), PracticeBot.uuidFor(owner, 1));
         assertNotEquals(PracticeBot.uuidFor(owner, 0), PracticeBot.uuidFor(UUID.randomUUID(), 0));
     }
+
+    @Test
+    void shieldBlockDelayConstantIsFiveTicks() {
+        assertEquals(5, PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
+    }
 }

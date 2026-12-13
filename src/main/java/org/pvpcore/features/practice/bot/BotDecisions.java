@@ -2,8 +2,6 @@ package org.pvpcore.features.practice.bot;
 
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
-import org.pvpcore.features.practice.model.BotSettings;
 import org.pvpcore.features.practice.model.RegearMode;
 
 /** Pure defensive decisions for the practice bot. */
@@ -12,33 +10,71 @@ public final class BotDecisions {
     /** No totem anywhere. */
     public static final int NO_TOTEM = -1;
 
+    /** Ticks between passive regen heals (1 HP per period while enabled and hurt). */
+    public static final long REGEN_PERIOD_TICKS = 80;
+
     private BotDecisions() {
     }
 
-    /**
-     * First main-inventory totem slot, else {@link BotSettings#OFFHAND_SLOT}, else
-     * {@link #NO_TOTEM}. The sentinel is a slot index, not an item.
-     */
-    public static int totemSourceSlot(PlayerInventory inventory) {
-        if (inventory == null) {
+    /** First reserve index holding a totem of undying, else {@link #NO_TOTEM}. */
+    public static int totemSourceInReserve(ItemStack[] reserve35) {
+        if (reserve35 == null) {
             return NO_TOTEM;
         }
-        for (int slot = 0; slot < BotSettings.MAIN_SLOTS; slot++) {
-            ItemStack stack = inventory.getItem(slot);
+        for (int i = 0; i < reserve35.length; i++) {
+            ItemStack stack = reserve35[i];
             if (stack != null && stack.getType() == Material.TOTEM_OF_UNDYING) {
-                return slot;
+                return i;
             }
-        }
-        ItemStack offhand = inventory.getItemInOffHand();
-        if (offhand != null && offhand.getType() == Material.TOTEM_OF_UNDYING) {
-            return BotSettings.OFFHAND_SLOT;
         }
         return NO_TOTEM;
     }
 
-    /** Auto shield owns the offhand, so totems then go to the main hand. */
-    public static boolean totemGoesToOffhand(boolean autoShield) {
-        return !autoShield;
+    /**
+     * Removes exactly one totem from the first reserve stack holding one
+     * (nulling the slot at 0) and returns that index, else {@link #NO_TOTEM}.
+     */
+    public static int takeTotemFromReserve(ItemStack[] reserve35) {
+        int index = totemSourceInReserve(reserve35);
+        if (index == NO_TOTEM) {
+            return NO_TOTEM;
+        }
+        ItemStack stack = reserve35[index];
+        if (stack.getAmount() <= 1) {
+            reserve35[index] = null;
+        } else {
+            stack.setAmount(stack.getAmount() - 1);
+        }
+        return index;
+    }
+
+    /**
+     * Delay before a popped-hand totem refill runs. Never 0: inside the live
+     * EntityResurrectEvent the mannequin is at 0 HP and reports invalid, so a
+     * synchronous refill is dropped before vanilla finishes the pop.
+     */
+    public static long totemRefillDelayTicks(int pingMs) {
+        return Math.max(1, BotReactionScheduler.delayTicks(pingMs));
+    }
+
+    /** Tick at which the shield becomes usable again after a stun. */
+    public static long shieldDisabledUntilTick(long nowTick, double cooldownSeconds) {
+        return nowTick + Math.round(cooldownSeconds * 20);
+    }
+
+    /**
+     * True iff an axe hit should stun the shield now: the bot is tracked as
+     * blocking and is not already stunned (a stun never refreshes while stunned).
+     */
+    public static boolean shieldStunApplies(boolean trackedBlocking, long nowTick,
+                                            long shieldDisabledUntilTick) {
+        return trackedBlocking && nowTick >= shieldDisabledUntilTick;
+    }
+
+    /** True iff a passive regen heal is due this tick. */
+    public static boolean regenDue(boolean naturalRegen, double health, double maxHealth,
+                                   long nowTick, long nextRegenTick) {
+        return naturalRegen && health > 0 && health < maxHealth && nowTick >= nextRegenTick;
     }
 
     public static boolean shouldRegear(RegearMode mode, double health, double threshold,
@@ -52,10 +88,5 @@ public final class BotDecisions {
             case THRESHOLD -> health < threshold;
             case OFF -> false;
         };
-    }
-
-    /** No natural regen is approximated by pinning food to 17 (no regen, no starvation). */
-    public static int foodLevel(boolean naturalRegen) {
-        return naturalRegen ? 20 : 17;
     }
 }

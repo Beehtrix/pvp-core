@@ -114,10 +114,8 @@ public final class BotKitSelectorGui extends GuiScreen {
             return;
         }
         session.settings().setKitContents(entry.contents(), entry.label());
-        if (session.bot() != null && session.bot().bukkit() != null) {
-            BotInventoryMapping.applyKit(session.bot().bukkit().getInventory(),
-                    session.settings().kitContents());
-            session.bot().refreshEquipment();
+        if (session.bot() != null && session.bot().mannequin() != null) {
+            session.bot().applyKit(session.settings().kitContents());
         }
     }
 
