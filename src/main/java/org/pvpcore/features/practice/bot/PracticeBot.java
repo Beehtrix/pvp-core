@@ -77,6 +77,13 @@ public final class PracticeBot {
 
     public void setPlugin(Plugin plugin) { this.plugin = plugin; }
 
+    /** Re-broadcasts equipment to the owner (vanilla never syncs a fake player). */
+    public void refreshEquipment() {
+        if (bridge != null) {
+            bridge.broadcastEquipment(this);
+        }
+    }
+
     /** Faces the nearest threat, keeps the shield up and runs the defensive behaviors. */
     public void tick() {
         if (bukkit == null || !bukkit.isValid() || bridge == null || !bridge.isAvailable()) {
@@ -139,6 +146,7 @@ public final class PracticeBot {
         if (BotDecisions.shouldRegear(settings.getRegearMode(), bukkit.getHealth(),
                 settings.getRegearHealthThreshold(), now - lastDamageMs)) {
             BotInventoryMapping.applyKit(bukkit.getInventory(), settings.kitContents());
+            refreshEquipment();
             lastRegearMs = now;
         }
     }
@@ -190,6 +198,7 @@ public final class PracticeBot {
         } else {
             inventory.setItemInMainHand(one);
         }
+        refreshEquipment();
     }
 
     /** Called when an axe breaks the shield: lower it and start the configured cooldown. */

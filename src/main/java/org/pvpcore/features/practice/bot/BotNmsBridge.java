@@ -17,6 +17,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -72,6 +73,11 @@ public final class BotNmsBridge {
     private MethodHandle connectionSend;
     private MethodHandle playerInfoListed;
     private MethodHandle configureInMemoryPipeline;
+    private MethodHandle setEquipmentCtor;
+    private MethodHandle getItemBySlot;
+    private MethodHandle pairOf;
+    private Object[] equipmentSlots;
+    private boolean equipmentBroadcastAvailable;
     private Object serverboundFlow;
     private Object mainHand;
     private Object offHand;
@@ -123,6 +129,8 @@ public final class BotNmsBridge {
             offHand = enumValue(interactionHandClass, "OFF_HAND");
             // Optional: gives other plugins the vanilla pipeline handler names they expect.
             configureInMemoryPipeline = optionalConfigurePipelineHandle();
+            // Optional: manual equipment broadcast (vanilla never syncs a fake player).
+            optionalResolveEquipment();
 
             available = true;
             unavailableReason = null;
@@ -149,6 +157,31 @@ public final class BotNmsBridge {
     private static String describe(Throwable failure) {
         String message = failure.getMessage();
         return failure.getClass().getSimpleName() + (message == null ? "" : ": " + message);
+    }
+
+    /** Optional: equipment broadcast handles; any miss disables it, never the bridge. */
+    private void optionalResolveEquipment() {
+        try {
+            Class<?> packetClass = resolver.resolve(
+                    "net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket");
+            Class<?> slotClass = resolver.resolve("net.minecraft.world.entity.EquipmentSlot");
+            Class<?> pairClass = resolver.resolve("com.mojang.datafixers.util.Pair");
+            setEquipmentCtor = ctor(packetClass, int.class, List.class);
+            pairOf = staticMethod(pairClass, "of", Object.class, Object.class);
+            getItemBySlot = virtual(serverPlayerClass, "getItemBySlot", slotClass);
+            equipmentSlots = new Object[]{
+                    enumValue(slotClass, "MAINHAND"), enumValue(slotClass, "OFFHAND"),
+                    enumValue(slotClass, "HEAD"), enumValue(slotClass, "CHEST"),
+                    enumValue(slotClass, "LEGS"), enumValue(slotClass, "FEET")};
+            equipmentBroadcastAvailable = true;
+        } catch (Throwable absent) {
+            setEquipmentCtor = null;
+            getItemBySlot = null;
+            pairOf = null;
+            equipmentSlots = null;
+            equipmentBroadcastAvailable = false;
+            LOG.fine("practice: equipment broadcast unavailable: " + describe(absent));
+        }
     }
 
     /** Optional enhancement: absent on some versions, so never fails the whole bridge. */
@@ -268,6 +301,8 @@ public final class BotNmsBridge {
             org.pvpcore.features.practice.gui.BotInventoryMapping.applyKit(
                     bukkit.getInventory(), session.settings().kitContents());
             session.setBot(bot);
+            // After setBot so ownerOf() can find the owner for the broadcast.
+            broadcastEquipment(bot);
             return bot;
         } catch (Throwable failure) {
             LOG.warning("practice: bot spawn failed: " + describe(failure));
@@ -403,6 +438,31 @@ public final class BotNmsBridge {
             }
         } catch (Throwable failure) {
             LOG.fine("practice: head rotation failed: " + describe(failure));
+        }
+    }
+
+    /**
+     * Vanilla never broadcasts equipment changes for a fake player, so the bot
+     * would render naked to its owner. Send the equipment packet manually.
+     * No-op when the optional handles are unavailable; never throws.
+     */
+    public void broadcastEquipment(PracticeBot bot) {
+        if (!available || !equipmentBroadcastAvailable || bot == null || bot.handle() == null) {
+            return;
+        }
+        try {
+            Player owner = ownerOf(bot);
+            if (owner == null) {
+                return;
+            }
+            Object handle = bot.handle();
+            List<Object> pairs = new ArrayList<>(equipmentSlots.length);
+            for (Object slot : equipmentSlots) {
+                pairs.add(pairOf.invoke(slot, getItemBySlot.invoke(handle, slot)));
+            }
+            sendPacket(owner, setEquipmentCtor.invoke(bot.entityId(), pairs));
+        } catch (Throwable failure) {
+            LOG.fine("practice: equipment broadcast failed: " + describe(failure));
         }
     }
 

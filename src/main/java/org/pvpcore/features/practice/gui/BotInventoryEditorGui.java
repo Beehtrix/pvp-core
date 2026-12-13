@@ -79,6 +79,7 @@ public final class BotInventoryEditorGui extends GuiScreen {
                     if (session != null && session.bot() != null && session.bot().bukkit() != null) {
                         BotInventoryMapping.applyKit(session.bot().bukkit().getInventory(),
                                 template);
+                        session.bot().refreshEquipment();
                     }
                     PracticeMainGui.open(module, p);
                 }, player), 4, 5);
