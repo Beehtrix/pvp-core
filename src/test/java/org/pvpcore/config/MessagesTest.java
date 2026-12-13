@@ -92,6 +92,18 @@ class MessagesTest {
         assertTrue(warnings.isEmpty(), "present keys must not warn: " + warnings);
     }
 
+    @Test
+    void sectionLoadResolvesPracticeKeysWithoutPrefix() throws Exception {
+        File file = new File(plugin.getDataFolder(), "messages.yml");
+        Files.writeString(file.toPath(),
+                "pvpcore:\n  practice:\n    bot-summoned: \"Practice bot summoned.\"\n", StandardCharsets.UTF_8);
+        Messages messages = Messages.load(plugin, file,
+                "messages-feedback-test-bundle.yml", "pvpcore");
+
+        assertEquals("Practice bot summoned.", plain(messages.get("practice.bot-summoned")));
+        assertTrue(warnings.isEmpty(), "section practice keys must not warn: " + warnings);
+    }
+
     private static String plain(Component component) {
         return PlainTextComponentSerializer.plainText().serialize(component);
     }

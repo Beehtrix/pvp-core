@@ -54,7 +54,7 @@ public final class PracticeModule implements PvPCoreModule {
     public void enable(PvPCorePlugin plugin) {
         config = PracticeConfig.load(plugin);
         messages = new PracticeMessages(Messages.load(plugin,
-                new File(plugin.getDataFolder(), "messages.yml"), "messages.yml"));
+                new File(plugin.getDataFolder(), "messages.yml"), "messages.yml", "pvpcore"));
         command = new PracticeCommand(this);
         PluginCommand bukkit = plugin.getCommand("practice");
         if (bukkit == null) {
