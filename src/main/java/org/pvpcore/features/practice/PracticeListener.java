@@ -129,9 +129,9 @@ public final class PracticeListener implements Listener {
             attributedPlayerId = shooter.getUniqueId();
         }
         boolean explosiveInBounds = (damager instanceof EnderCrystal || damager instanceof TNTPrimed)
-                && dimension.isWithinArenaBounds(session, damager.getLocation());
+                && inBounds(session, damager.getLocation(), victim.getLocation());
         boolean blockExplosionInBounds = cause == org.bukkit.event.entity.EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
-                && dimension.isWithinArenaBounds(session, victim.getLocation());
+                && inBounds(session, victim.getLocation(), victim.getLocation());
         if (!PracticeDamageAuth.isDamageAllowed(session.ownerId(), attributedPlayerId,
                 explosiveInBounds, blockExplosionInBounds)) {
             return false;
@@ -144,6 +144,17 @@ public final class PracticeListener implements Listener {
             bot.onShieldStunned();
         }
         return true;
+    }
+
+    /** VOID sessions use arena bounds; LOCAL sessions (no arenaCenter) fall back to range from the bot. */
+    private boolean inBounds(PracticeSession session, Location location, Location botLocation) {
+        if (session.arenaCenter() != null) {
+            return dimension.isWithinArenaBounds(session, location);
+        }
+        if (location == null || botLocation == null || location.getWorld() != botLocation.getWorld()) {
+            return false;
+        }
+        return PracticeDamageAuth.inLocalRange(location.distance(botLocation), config.localMaxDistance());
     }
 
     @EventHandler
