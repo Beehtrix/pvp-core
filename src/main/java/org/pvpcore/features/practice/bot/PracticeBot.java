@@ -82,6 +82,11 @@ public final class PracticeBot {
         if (bukkit == null || !bukkit.isValid() || bridge == null || !bridge.isAvailable()) {
             return;
         }
+        // Spawn-transient: creative-default gamemode sync can (re)set invulnerable
+        // shortly after spawn; the bot must never be invulnerable.
+        if (bukkit.isInvulnerable()) {
+            bukkit.setInvulnerable(false);
+        }
         faceNearestThreat();
         boolean stunned = Bukkit.getCurrentTick() < stunnedUntilTick;
         boolean shield = settings != null && settings.isAutoShield() && hasShield();
