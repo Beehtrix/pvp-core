@@ -4,6 +4,8 @@ import com.github.stefvanschie.inventoryframework.gui.type.ChestGui;
 import com.github.stefvanschie.inventoryframework.pane.StaticPane;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -135,14 +137,20 @@ public final class BotInventoryEditorGui extends GuiScreen {
         });
     }
 
+    static boolean isForbiddenTemplateAction(InventoryAction action, ClickType click) {
+        return action == InventoryAction.MOVE_TO_OTHER_INVENTORY
+                || action == InventoryAction.HOTBAR_SWAP
+                || action == InventoryAction.HOTBAR_MOVE_AND_READD
+                || action == InventoryAction.COLLECT_TO_CURSOR
+                || click == ClickType.SWAP_OFFHAND;
+    }
+
     private void onTopClick(InventoryClickEvent event) {
         int raw = event.getRawSlot();
         if (raw < 0 || raw >= BotSettings.KIT_SLOTS) {
             return;
         }
-        if (event.getAction() == org.bukkit.event.inventory.InventoryAction.MOVE_TO_OTHER_INVENTORY
-                || event.getAction() == org.bukkit.event.inventory.InventoryAction.HOTBAR_SWAP
-                || event.getClick() == org.bukkit.event.inventory.ClickType.SWAP_OFFHAND) {
+        if (isForbiddenTemplateAction(event.getAction(), event.getClick())) {
             event.setCancelled(true);
             return;
         }
