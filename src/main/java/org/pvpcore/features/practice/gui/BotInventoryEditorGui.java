@@ -76,10 +76,8 @@ public final class BotInventoryEditorGui extends GuiScreen {
                     SoundManager.playClick(p);
                     settings.setKitContents(template, "custom");
                     PracticeSession session = module.manager().session(p.getUniqueId());
-                    if (session != null && session.bot() != null && session.bot().bukkit() != null) {
-                        BotInventoryMapping.applyKit(session.bot().bukkit().getInventory(),
-                                template);
-                        session.bot().refreshEquipment();
+                    if (session != null && session.bot() != null && session.bot().mannequin() != null) {
+                        session.bot().applyKit(template);
                     }
                     PracticeMainGui.open(module, p);
                 }, player), 4, 5);

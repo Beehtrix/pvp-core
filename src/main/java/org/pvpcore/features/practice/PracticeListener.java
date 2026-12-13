@@ -125,12 +125,6 @@ public final class PracticeListener implements Listener {
                 && org.bukkit.Tag.ITEMS_AXES.isTagged(
                         attacker.getInventory().getItemInMainHand().getType())) {
             bot.onShieldStunned();
-            int ticks = (int) Math.round(session.settings().getShieldCooldownSeconds() * 20);
-            org.bukkit.Bukkit.getScheduler().runTask(manager.plugin(), () -> {
-                if (bot.bukkit() != null && bot.bukkit().isValid()) {
-                    bot.bukkit().setCooldown(org.bukkit.Material.SHIELD, ticks);
-                }
-            });
         }
     }
 
@@ -139,7 +133,7 @@ public final class PracticeListener implements Listener {
         if (event.getEntity() instanceof Player player && manager.isBot(player.getUniqueId())) {
             PracticeSession session = manager.sessionOfBot(player.getUniqueId());
             if (session != null && session.bot() != null) {
-                session.bot().onTotemPop();
+                session.bot().onTotemPop(event.getHand());
             }
         }
     }
@@ -279,10 +273,10 @@ public final class PracticeListener implements Listener {
     private boolean nearLocalBot(Location center) {
         for (PracticeSession session : manager.sessions()) {
             if (session.gridSlot() >= 0 || session.bot() == null
-                    || session.bot().bukkit() == null) {
+                    || session.bot().mannequin() == null) {
                 continue;
             }
-            Location bot = session.bot().bukkit().getLocation();
+            Location bot = session.bot().mannequin().getLocation();
             if (bot.getWorld() == center.getWorld() && bot.distanceSquared(center) <= 64) {
                 return true;
             }

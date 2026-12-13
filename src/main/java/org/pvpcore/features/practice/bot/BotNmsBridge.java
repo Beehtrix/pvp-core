@@ -298,9 +298,9 @@ public final class BotNmsBridge {
             bukkit.setMetadata(PracticeModule.BOT_METADATA,
                     new org.bukkit.metadata.FixedMetadataValue(manager.plugin(), true));
             int entityId = (int) getId.invoke(handle);
-            bot = new PracticeBot(uuid, entityId, bukkit, anchor);
-            bot.setHandle(handle);
-            bot.setBridge(this);
+            // Mechanical compile shim for Task 2: PracticeBot now holds a Mannequin
+            // (null on this legacy fake-player path); Task 3 deletes this bridge.
+            bot = new PracticeBot(uuid, entityId, uuid, null, anchor);
             bot.setSettings(session.settings());
             bot.setOwnerId(session.ownerId());
             bot.setPlugin(manager.plugin());
@@ -356,10 +356,12 @@ public final class BotNmsBridge {
         Player owner = Bukkit.getPlayer(session.ownerId());
         Plugin plugin = manager.plugin();
         for (Player online : Bukkit.getOnlinePlayers()) {
-            if (online.equals(bot.bukkit()) || online.equals(owner)) {
+            if (online.equals(bot.mannequin()) || online.equals(owner)) {
                 continue;
             }
-            online.hidePlayer(plugin, bot.bukkit());
+            if (bot.mannequin() != null) {
+                online.hideEntity(plugin, bot.mannequin());
+            }
             sendPacket(online, playerInfoListed.invoke(bot.uuid(), false));
         }
         if (owner != null) {
@@ -371,7 +373,7 @@ public final class BotNmsBridge {
     /** Hides a bot from a late-joining viewer (hide + unlist); no-op if unavailable. */
     public void hideBotFrom(PracticeBot bot, Player viewer) {
         if (!available || bot == null || viewer == null || manager == null
-                || viewer.equals(bot.bukkit())) {
+                || viewer.equals(bot.mannequin())) {
             return;
         }
         Plugin plugin = manager.plugin();
@@ -379,7 +381,9 @@ public final class BotNmsBridge {
             return;
         }
         try {
-            viewer.hidePlayer(plugin, bot.bukkit());
+            if (bot.mannequin() != null) {
+                viewer.hideEntity(plugin, bot.mannequin());
+            }
             sendPacket(viewer, playerInfoListed.invoke(bot.uuid(), false));
         } catch (Throwable failure) {
             LOG.fine("practice: hide bot from late joiner failed: " + describe(failure));
@@ -390,7 +394,7 @@ public final class BotNmsBridge {
         if (!available || bot == null) {
             return;
         }
-        Object handle = bot.handle();
+        Object handle = null; // Task 2 shim: PracticeBot no longer stores the NMS handle
         try {
             if (handle != null) {
                 Player owner = ownerOf(bot);
@@ -428,7 +432,7 @@ public final class BotNmsBridge {
     }
 
     private void deletePlayerData(PracticeBot bot) {
-        World world = bot.bukkit() == null ? null : bot.bukkit().getWorld();
+        World world = bot.mannequin() == null ? null : bot.mannequin().getWorld();
         if (world == null || manager == null) {
             return;
         }
@@ -441,35 +445,30 @@ public final class BotNmsBridge {
     }
 
     public void setUsingShield(PracticeBot bot, boolean using) {
-        if (!available || bot == null || bot.handle() == null) {
+        // Task 2 shim: delegate to the mannequin API when one is present.
+        if (bot == null || bot.mannequin() == null || !bot.mannequin().isValid()) {
             return;
         }
-        try {
-            if (using) {
-                Object hand = bot.bukkit() != null
-                        && bot.bukkit().getInventory().getItemInOffHand().getType() == Material.SHIELD
-                        ? offHand : mainHand;
-                startUsingItem.invoke(bot.handle(), hand);
-            } else {
-                stopUsingItem.invoke(bot.handle());
-            }
-        } catch (Throwable failure) {
-            LOG.fine("practice: shield toggle failed: " + describe(failure));
+        var mannequin = bot.mannequin();
+        if (using) {
+            var equipment = mannequin.getEquipment();
+            boolean offhandShield = equipment != null
+                    && equipment.getItemInOffHand() != null
+                    && equipment.getItemInOffHand().getType() == Material.SHIELD;
+            mannequin.startUsingItem(
+                    offhandShield ? org.bukkit.inventory.EquipmentSlot.OFF_HAND
+                            : org.bukkit.inventory.EquipmentSlot.HAND);
+            mannequin.setActiveItemRemainingTime(1);
+        } else {
+            mannequin.clearActiveItem();
         }
     }
 
     public void setHeadRotation(PracticeBot bot, float yaw) {
-        if (!available || bot == null || bot.handle() == null) {
+        if (bot == null || bot.mannequin() == null || !bot.mannequin().isValid()) {
             return;
         }
-        try {
-            setYHeadRot.invoke(bot.handle(), yaw);
-            if (bot.bukkit() != null) {
-                bot.bukkit().setRotation(yaw, bot.bukkit().getLocation().getPitch());
-            }
-        } catch (Throwable failure) {
-            LOG.fine("practice: head rotation failed: " + describe(failure));
-        }
+        bot.mannequin().setRotation(yaw, bot.mannequin().getLocation().getPitch());
     }
 
     /**
@@ -478,7 +477,7 @@ public final class BotNmsBridge {
      * No-op when the optional handles are unavailable; never throws.
      */
     public void broadcastEquipment(PracticeBot bot) {
-        if (!available || !equipmentBroadcastAvailable || bot == null || bot.handle() == null) {
+        if (!available || !equipmentBroadcastAvailable || bot == null || bot.mannequin() == null) {
             return;
         }
         try {
@@ -486,7 +485,7 @@ public final class BotNmsBridge {
             if (owner == null) {
                 return;
             }
-            Object handle = bot.handle();
+            Object handle = null;
             List<Object> pairs = new ArrayList<>(equipmentSlots.length);
             for (Object slot : equipmentSlots) {
                 pairs.add(pairOf.invoke(slot, getItemBySlot.invoke(handle, slot)));

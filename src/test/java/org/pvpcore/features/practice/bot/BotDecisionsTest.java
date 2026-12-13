@@ -1,7 +1,6 @@
 package org.pvpcore.features.practice.bot;
 
 import org.bukkit.Material;
-import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,12 +38,30 @@ class BotDecisionsTest {
     }
 
     @Test
-    void shieldOwnsTheOffhandSoTotemsUseTheMainHand() {
-        Player player = server.addPlayer();
-        player.getInventory().setItemInOffHand(new ItemStack(Material.SHIELD));
-        player.getInventory().setItem(3, new ItemStack(Material.TOTEM_OF_UNDYING));
-        assertEquals(3, BotDecisions.totemSourceSlot(player.getInventory()));
-        assertFalse(BotDecisions.totemGoesToOffhand(true));
-        assertTrue(BotDecisions.totemGoesToOffhand(false));
+    void totemSourceSearchesReserveOnly() {
+        ItemStack[] reserve = new ItemStack[35];
+        reserve[8] = new ItemStack(Material.TOTEM_OF_UNDYING, 2);
+        assertEquals(8, BotDecisions.totemSourceInReserve(reserve));
+        assertEquals(BotDecisions.NO_TOTEM, BotDecisions.totemSourceInReserve(new ItemStack[35]));
+        assertEquals(BotDecisions.NO_TOTEM, BotDecisions.totemSourceInReserve(null));
+    }
+
+    @Test
+    void shieldStunNeverRefreshesWhileStunned() {
+        long until = BotDecisions.shieldDisabledUntilTick(100, 5.0);
+        assertEquals(200, until);
+        assertTrue(BotDecisions.shieldStunApplies(true, 100, 100));   // first stun lands
+        assertFalse(BotDecisions.shieldStunApplies(true, 150, until)); // already stunned/fixed expiry guard
+        assertFalse(BotDecisions.shieldStunApplies(false, 300, until)); // not blocking -> no stun
+        assertTrue(BotDecisions.shieldStunApplies(true, 300, until));   // recovered
+    }
+
+    @Test
+    void regenDueOnlyWhenEnabledHurtAndPeriodElapsed() {
+        assertTrue(BotDecisions.regenDue(true, 19, 20, 80, 80));
+        assertFalse(BotDecisions.regenDue(true, 19, 20, 79, 80));
+        assertFalse(BotDecisions.regenDue(false, 19, 20, 80, 80));
+        assertFalse(BotDecisions.regenDue(true, 20, 20, 80, 80));
+        assertEquals(80, BotDecisions.REGEN_PERIOD_TICKS);
     }
 }
