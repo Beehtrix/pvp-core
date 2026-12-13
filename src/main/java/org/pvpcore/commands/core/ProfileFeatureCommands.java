@@ -12,6 +12,7 @@ import org.bukkit.command.CommandSender;
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.config.managed.ConfigDocumentIO;
 import org.pvpcore.config.profile.ServerProfile;
+import org.pvpcore.config.teleport.TeleportConfigCodec;
 import org.pvpcore.features.combat.CombatConfig;
 import org.pvpcore.features.combat.CombatConfigCodec;
 import org.pvpcore.features.teleport.TeleportSettings;
@@ -78,10 +79,13 @@ final class ProfileFeatureCommands {
             yaml.set("regear.command-cooldown-seconds", chosen.regearCommandCooldownSeconds());
             yaml.set("regear.damage-cooldown-seconds", chosen.regearDamageCooldownSeconds());
         });
-        tx.edit(root.resolve("teleport/config.yml"), yaml -> {
-            yaml.set("enabled", chosen.teleportEnabled());
-            yaml.set("respawn.respect-bed-and-anchor", chosen.respectBedAndAnchor());
-        });
+        tx.editText(root.resolve(TeleportConfigCodec.RELATIVE_PATH), current -> TeleportConfigCodec.MANAGED.patchText(
+                current,
+                node -> {
+                    ConfigDocumentIO.put(node, "enabled", chosen.teleportEnabled());
+                    ConfigDocumentIO.put(node, "respawn.respect-bed-and-anchor", chosen.respectBedAndAnchor());
+                },
+                ConfigDocumentIO.readBundledText(plugin, TeleportConfigCodec.RELATIVE_PATH)));
         tx.edit(root.resolve("teleport/rtp.yml"), yaml -> {
             yaml.set("enabled", chosen.rtpEnabled());
             yaml.set("queue.enabled", chosen.rtpqEnabled());

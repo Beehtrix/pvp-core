@@ -71,6 +71,33 @@ public final class ConfigValues {
         return value;
     }
 
+    /** Whole number >= min. Fractions and wrong types fall back; values below min clamp to min. */
+    public static int intAtLeast(ConfigurationNode root, String path, int fallback, int min, ConfigDiagnostics d) {
+        Object raw = raw(root, path);
+        if (raw == null) {
+            return fallback;
+        }
+        if (!(raw instanceof Number number)) {
+            d.warn(path, "must be a whole number, got " + describe(raw) + "; using " + fallback);
+            return fallback;
+        }
+        double asDouble = number.doubleValue();
+        if (!Double.isFinite(asDouble) || asDouble != Math.rint(asDouble)) {
+            d.warn(path, "must be a whole number, got " + describe(raw) + "; using " + fallback);
+            return fallback;
+        }
+        long value = number.longValue();
+        if (value < min) {
+            d.warn(path, "must be at least " + min + ", got " + value + "; using " + min);
+            return min;
+        }
+        if (value > Integer.MAX_VALUE) {
+            d.warn(path, "is too large, got " + value + "; using " + Integer.MAX_VALUE);
+            return Integer.MAX_VALUE;
+        }
+        return (int) value;
+    }
+
     /** Case-insensitive enum by name. "-" is accepted in place of "_". */
     public static <E extends Enum<E>> E enumValue(ConfigurationNode root, String path, Class<E> type,
                                                   E fallback, ConfigDiagnostics d) {
