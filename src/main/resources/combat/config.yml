@@ -5,6 +5,9 @@
 # All numeric values must be positive; invalid values are replaced by the defaults
 # below and a warning is logged.
 
+# Schema version of this file. Managed by PvPCore; do not edit.
+config-version: 1
+
 # Set to false to disable combat tagging entirely without unloading PvPCore (no tagging,
 # no tracking, no cleanup churn). Applied on /pvp-core reload.
 enabled: false

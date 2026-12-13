@@ -45,6 +45,9 @@ dependencies {
     // Command framework (shaded). See https://docs.commandapi.dev/dev-setup/shading.html
     implementation("dev.jorel:commandapi-paper-shade:12.1.0")
 
+    // Managed config layer (org.pvpcore.config.managed). 4.2.0 is the latest 4.x on Maven Central.
+    implementation("org.spongepowered:configurate-yaml:4.2.0")
+
     // Unit tests: MockBukkit v26.3 is built for Paper 26.3 and Java 25. The tests therefore
     // run against paper-api 26.3 while the plugin itself still compiles against the 1.21.11
     // floor. Both test artifacts are JVM-25 only, so request their JVM 25 variants per
@@ -82,6 +85,10 @@ tasks.shadowJar {
     archiveClassifier.set("")
     relocate("com.github.stefvanschie.inventoryframework", "org.pvpcore.inventoryframework")
     relocate("dev.jorel.commandapi", "org.pvpcore.libs.commandapi")
+    relocate("org.spongepowered.configurate", "org.pvpcore.libs.configurate")
+    relocate("io.leangen.geantyref", "org.pvpcore.libs.geantyref")
+    // Paper provides its own SnakeYAML on the server classpath; an unrelocated copy would conflict.
+    relocate("org.yaml.snakeyaml", "org.pvpcore.libs.snakeyaml")
 
     // sqlite-jdbc ships a native library for every OS/arch it supports (~11 MB compressed).
     // The plugin only needs the ones for the machines it actually runs on: the Linux x86_64

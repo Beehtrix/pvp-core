@@ -7,6 +7,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.Nullable;
 import org.pvpcore.PvPCorePlugin;
+import org.pvpcore.config.managed.ManagedConfig;
 import org.pvpcore.module.PvPCoreModule;
 
 import java.io.File;
@@ -270,15 +271,13 @@ public final class CombatTagFeature implements PvPCoreModule {
         if (manager == null || tracker == null || penalty == null) {
             return;
         }
-        CombatConfig newConfig;
-        try {
-            newConfig = loadConfig();
-        } catch (RuntimeException failure) {
-            // Keep the previous values; the caller logs the cause.
-            plugin.getLogger().log(java.util.logging.Level.SEVERE,
-                    "combat: could not reload combat/config.yml; keeping the previous settings.", failure);
+        ManagedConfig.Loaded<CombatConfig> loaded = CombatConfigCodec.MANAGED.load(plugin);
+        loaded.report(plugin.getLogger(), "combat");
+        if (loaded.keepPrevious()) {
+            plugin.getLogger().severe("combat: config could not be reloaded; keeping the previous settings.");
             return;
         }
+        CombatConfig newConfig = loaded.value();
         this.messages.reload(); // refresh messages from disk, visible to all already-registered listeners
         this.config = newConfig;
         manager.reload(newConfig);
@@ -298,19 +297,13 @@ public final class CombatTagFeature implements PvPCoreModule {
     }
 
     /**
-     * Loads {@code combat/config.yml} through the project's config system. Throws
-     * {@link RuntimeException} if the file cannot be read.
-     *
-     * <p>Note on the double read: {@code ConfigUpdater.updateAll()} already created/merged this
-     * file on enable, and {@link org.pvpcore.config.CoreConfigLoader#load(org.bukkit.plugin.java.JavaPlugin, String)}
-     * is idempotent — it merges any keys added by a newer bundled default and saves only when the
-     * file changed. Calling it again here is therefore safe and keeps {@code /pvpcore reload}
-     * self-sufficient (new default keys appear without an editing trip through config.yml).</p>
+     * Loads {@code combat/config.yml} through the managed layer. Warnings are logged here.
+     * A corrupt file yields defaults with a warning, and the file is left untouched.
      */
     private CombatConfig loadConfig() {
-        org.bukkit.configuration.file.FileConfiguration yaml =
-                org.pvpcore.config.CoreConfigLoader.load(plugin, CombatConfig.RELATIVE_PATH);
-        return CombatConfig.from(yaml, plugin.getLogger());
+        ManagedConfig.Loaded<CombatConfig> loaded = CombatConfigCodec.MANAGED.load(plugin);
+        loaded.report(plugin.getLogger(), "combat");
+        return loaded.value();
     }
 
     private CombatMessages loadMessages() {

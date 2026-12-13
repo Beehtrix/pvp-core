@@ -160,7 +160,9 @@ class KitLoaderCombatGateTest {
         YamlConfiguration yaml = new YamlConfiguration();
         yaml.set("enabled", true);
         yaml.set("enforcement.block-kit-actions", blockKitActions);
-        CombatConfig config = CombatConfig.from(yaml, Logger.getLogger("test"));
+        CombatConfig config = new org.pvpcore.features.combat.CombatConfigCodec().decode(
+                org.pvpcore.config.managed.ConfigDocumentIO.parseText(yaml.saveToString()),
+                new org.pvpcore.config.managed.ConfigDiagnostics());
         CombatManager manager = new CombatManager(config);
         Field field = CombatTagFeature.class.getDeclaredField("combatManager");
         field.setAccessible(true);

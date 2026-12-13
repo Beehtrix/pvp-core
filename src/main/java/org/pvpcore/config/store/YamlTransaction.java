@@ -1,8 +1,10 @@
 package org.pvpcore.config.store;
 
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -13,16 +15,22 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * All-or-nothing edits across one or more YAML files.
+ * All-or-nothing edits across one or more files.
  *
- * Phase 1 reads, edits and verifies every file in memory. Nothing on disk changes.
- * Phase 2 backs up each existing file, then replaces it. If any step fails, every
- * file already replaced is restored from its backup, and files that did not exist
- * before the transaction are deleted.
+ * Phase 1 computes the new text of every file in memory. Nothing on disk changes.
+ * Phase 2 backs up each existing file, then replaces it. If any step fails, every file
+ * already replaced is restored from its backup, and files that did not exist before the
+ * transaction are deleted.
  */
 public final class YamlTransaction {
 
-    private record Edit(Path file, Consumer<YamlConfiguration> change) {
+    /** Computes the new text of one file from its current text. Throw to abort the whole transaction. */
+    @FunctionalInterface
+    public interface TextEdit {
+        String apply(String currentText) throws IOException;
+    }
+
+    private record Edit(Path file, TextEdit edit) {
     }
 
     private record Staged(Path file, String text, boolean existed) {
@@ -30,20 +38,46 @@ public final class YamlTransaction {
 
     private final List<Edit> edits = new ArrayList<>();
 
+    /**
+     * Structured edit through Bukkit YAML. Rewrites the whole file, so comments are lost.
+     * Kept for the profile files that have not migrated yet.
+     */
     public YamlTransaction edit(Path file, Consumer<YamlConfiguration> change) {
-        edits.add(new Edit(file.toAbsolutePath().normalize(), change));
+        Path target = file.toAbsolutePath().normalize();
+        edits.add(new Edit(target, current -> {
+            YamlConfiguration yaml = new YamlConfiguration();
+            try {
+                yaml.loadFromString(current);
+            } catch (InvalidConfigurationException e) {
+                throw new SafeYaml.CorruptFileException(target, e);
+            }
+            change.accept(yaml);
+            return yaml.saveToString();
+        }));
+        return this;
+    }
+
+    /** Comment-preserving edit. The transform receives the current text and returns the new text. */
+    public YamlTransaction editText(Path file, TextEdit transform) {
+        edits.add(new Edit(file.toAbsolutePath().normalize(), transform));
         return this;
     }
 
     public void commit() throws IOException {
-        // Phase 1: no disk writes.
+        // Phase 1: compute and verify every new text. No disk writes.
         List<Staged> staged = new ArrayList<>();
         for (Edit edit : edits) {
-            YamlConfiguration yaml = SafeYaml.readStrict(edit.file());
-            edit.change().accept(yaml);
-            String text = yaml.saveToString();
+            boolean existed = Files.exists(edit.file());
+            String current = existed ? Files.readString(edit.file(), StandardCharsets.UTF_8) : "";
+            String text;
+            try {
+                text = edit.edit().apply(current);
+            } catch (RuntimeException e) {
+                throw new IOException("could not prepare " + edit.file().getFileName()
+                        + ": " + e.getMessage(), e);
+            }
             SafeYaml.verify(text);
-            staged.add(new Staged(edit.file(), text, Files.exists(edit.file())));
+            staged.add(new Staged(edit.file(), text, existed));
         }
 
         // Phase 2: backup, replace, roll back on failure.

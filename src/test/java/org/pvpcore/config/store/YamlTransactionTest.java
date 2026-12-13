@@ -3,6 +3,7 @@ package org.pvpcore.config.store;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -19,7 +20,9 @@ class YamlTransactionTest {
         YamlTransaction tx = new YamlTransaction()
                 .edit(a, y -> y.set("x", 99))
                 .edit(b, y -> { throw new IllegalStateException("boom"); });
-        assertThrows(IllegalStateException.class, tx::commit);
+        // commit() wraps a phase-1 runtime failure in IOException; the cause is preserved.
+        IOException failure = assertThrows(IOException.class, tx::commit);
+        assertInstanceOf(IllegalStateException.class, failure.getCause());
         assertEquals("x: 1\n", Files.readString(a));
         assertEquals("y: 2\n", Files.readString(b));
     }
@@ -52,5 +55,33 @@ class YamlTransactionTest {
                 .edit(b, y -> y.set("y", 3));
         assertThrows(Exception.class, tx::commit);
         assertFalse(Files.exists(a));
+    }
+
+    @Test
+    void textEditFailureChangesNoFile(@TempDir Path dir) throws IOException {
+        Path a = dir.resolve("a.yml");
+        Path b = dir.resolve("b.yml");
+        String aText = "x: 1 # keep me\n";
+        Files.writeString(a, aText);
+        Files.writeString(b, "y: 2\n");
+
+        YamlTransaction tx = new YamlTransaction()
+                .editText(a, current -> "x: 9 # keep me\n")
+                .editText(b, current -> { throw new IOException("refused"); });
+
+        assertThrows(IOException.class, tx::commit);
+        assertEquals(aText, Files.readString(a));
+    }
+
+    @Test
+    void textEditRoundTripsWithCommentsIntact(@TempDir Path dir) throws IOException {
+        Path a = dir.resolve("a.yml");
+        Files.writeString(a, "# header\nx: 1 # keep me\n");
+
+        new YamlTransaction()
+                .editText(a, current -> current.replace("x: 1", "x: 9"))
+                .commit();
+
+        assertEquals("# header\nx: 9 # keep me\n", Files.readString(a));
     }
 }

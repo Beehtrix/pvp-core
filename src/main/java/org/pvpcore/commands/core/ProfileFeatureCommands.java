@@ -10,8 +10,10 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
 import org.pvpcore.PvPCorePlugin;
+import org.pvpcore.config.managed.ConfigDocumentIO;
 import org.pvpcore.config.profile.ServerProfile;
 import org.pvpcore.features.combat.CombatConfig;
+import org.pvpcore.features.combat.CombatConfigCodec;
 import org.pvpcore.features.teleport.TeleportSettings;
 import org.pvpcore.features.teleport.rtp.RtpSettings;
 import org.pvpcore.mechanic.Mechanic;
@@ -84,13 +86,16 @@ final class ProfileFeatureCommands {
             yaml.set("enabled", chosen.rtpEnabled());
             yaml.set("queue.enabled", chosen.rtpqEnabled());
         });
-        tx.edit(root.resolve(CombatConfig.RELATIVE_PATH), yaml -> {
-            yaml.set("enabled", chosen.combatEnabled());
-            yaml.set("penalty.mode", chosen.penaltyMode());
-            yaml.set("enforcement.action-bar", chosen.enforcementActionBar());
-            yaml.set("enforcement.block-teleports", chosen.enforcementBlockTeleports());
-            yaml.set("enforcement.block-kit-actions", chosen.enforcementBlockKitActions());
-        });
+        tx.editText(root.resolve(CombatConfig.RELATIVE_PATH), current -> CombatConfigCodec.MANAGED.patchText(
+                current,
+                node -> {
+                    ConfigDocumentIO.put(node, "enabled", chosen.combatEnabled());
+                    ConfigDocumentIO.put(node, "penalty.mode", chosen.penaltyMode());
+                    ConfigDocumentIO.put(node, "enforcement.action-bar", chosen.enforcementActionBar());
+                    ConfigDocumentIO.put(node, "enforcement.block-teleports", chosen.enforcementBlockTeleports());
+                    ConfigDocumentIO.put(node, "enforcement.block-kit-actions", chosen.enforcementBlockKitActions());
+                },
+                ConfigDocumentIO.readBundledText(plugin, CombatConfig.RELATIVE_PATH)));
         tx.edit(root.resolve("worldgen/config.yml"), yaml -> yaml.set("enabled", chosen.worldgenEnabled()));
         tx.edit(root.resolve("practice/config.yml"), yaml -> yaml.set("enabled", chosen.practiceEnabled()));
 
