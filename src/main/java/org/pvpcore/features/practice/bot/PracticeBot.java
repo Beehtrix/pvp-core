@@ -39,6 +39,7 @@ public final class PracticeBot {
     private long lastDamageMs;
     private long lastRegearMs;
     private boolean shieldRaised;
+    private long shieldRaisedAtTick = -1;
 
     public PracticeBot(UUID uuid, int entityId, Player bukkit, Location spawnAnchor) {
         this.uuid = uuid;
@@ -99,6 +100,18 @@ public final class PracticeBot {
         boolean stunned = Bukkit.getCurrentTick() < stunnedUntilTick;
         boolean shield = settings != null && settings.isAutoShield() && hasShield();
         setShieldRaised(shield && !stunned);
+        // Once per raise, 5 ticks in: fake-player useItemRemaining never decrements,
+        // so nudge it back by the block delay to let isBlocking() engage.
+        if (shieldRaised && shieldRaisedAtTick >= 0
+                && Bukkit.getCurrentTick() - shieldRaisedAtTick >= 5 && !bukkit.isBlocking()) {
+            try {
+                bukkit.setActiveItemRemainingTime(
+                        Math.max(0, bukkit.getActiveItemRemainingTime() - 5));
+            } catch (Throwable ignored) {
+                // No logger in this class; fail-soft - shield just won't block this raise.
+            }
+            shieldRaisedAtTick = -1;
+        }
         if (settings != null) {
             applyRegen();
             applyKnockback();
@@ -216,6 +229,10 @@ public final class PracticeBot {
         if (bridge != null) {
             bridge.setUsingShield(this, desired);
         }
+        // Fake-player tick never decrements useItemRemaining (verified live 26.3), so
+        // held ticks never reach vanilla's 5-tick block delay; tick() nudges the
+        // remaining time once per raise instead (timestamp = raise tick, -1 = done).
+        shieldRaisedAtTick = desired ? Bukkit.getCurrentTick() : -1;
     }
 
     /** Called when an axe breaks the shield: lower it and start the configured cooldown. */
