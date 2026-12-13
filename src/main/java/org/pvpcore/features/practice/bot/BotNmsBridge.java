@@ -71,6 +71,7 @@ public final class BotNmsBridge {
     private MethodHandle setPos;
     private MethodHandle getId;
     private MethodHandle connectionSend;
+    private Class<?> connectionSendTarget;
     private MethodHandle playerInfoListed;
     private MethodHandle configureInMemoryPipeline;
     private MethodHandle setEquipmentCtor;
@@ -122,7 +123,6 @@ public final class BotNmsBridge {
             discard = virtual(serverPlayerClass, "discard");
             setPos = virtual(serverPlayerClass, "setPos", double.class, double.class, double.class);
             getId = virtual(serverPlayerClass, "getId");
-            connectionSend = virtual(connectionClass, "send", packetClass);
             playerInfoListed = staticMethod(playerInfoUpdateClass, "updateListed",
                     UUID.class, boolean.class);
             mainHand = enumValue(interactionHandClass, "MAIN_HAND");
@@ -131,6 +131,8 @@ public final class BotNmsBridge {
             configureInMemoryPipeline = optionalConfigurePipelineHandle();
             // Optional: manual equipment broadcast (vanilla never syncs a fake player).
             optionalResolveEquipment();
+            // Optional: packet send to real players (see optionalResolveConnectionSend).
+            optionalResolveConnectionSend();
 
             available = true;
             unavailableReason = null;
@@ -181,6 +183,35 @@ public final class BotNmsBridge {
             equipmentSlots = null;
             equipmentBroadcastAvailable = false;
             LOG.fine("practice: equipment broadcast unavailable: " + describe(absent));
+        }
+    }
+
+    /**
+     * Optional: send handle for packets TO real players. A real player's
+     * {@code connection} field is a ServerCommonPacketListenerImpl, not a
+     * {@code Connection} (that's only the bot's own fake connection). Candidates
+     * in order: the listener impl, then Connection. Both missing = sends no-op.
+     */
+    private void optionalResolveConnectionSend() {
+        connectionSend = null;
+        connectionSendTarget = null;
+        try {
+            Class<?> listenerClass = resolver.resolve(
+                    "net.minecraft.server.network.ServerCommonPacketListenerImpl");
+            connectionSend = virtual(listenerClass, "send", packetClass);
+            connectionSendTarget = listenerClass;
+            return;
+        } catch (Throwable absent) {
+            LOG.fine("practice: listener packet send unavailable, trying Connection: "
+                    + describe(absent));
+        }
+        try {
+            connectionSend = virtual(connectionClass, "send", packetClass);
+            connectionSendTarget = connectionClass;
+        } catch (Throwable absent) {
+            connectionSend = null;
+            connectionSendTarget = null;
+            LOG.fine("practice: packet send unavailable: " + describe(absent));
         }
     }
 
@@ -466,13 +497,26 @@ public final class BotNmsBridge {
         }
     }
 
+    /**
+     * Sends a packet to a real player via their packet listener. The receiver's
+     * {@code connection} field is a ServerCommonPacketListenerImpl (resolved into
+     * {@code connectionSendTarget}); the bot's own fake {@code Connection} is never
+     * a send target here. Skips (fine log) when the field isn't an instance.
+     */
     public void sendPacket(Player receiver, Object packet) {
-        if (!available || receiver == null || packet == null) {
+        if (!available || receiver == null || packet == null
+                || connectionSend == null || connectionSendTarget == null) {
             return;
         }
         try {
             Object handle = receiver.getClass().getMethod("getHandle").invoke(receiver);
             Object connection = handle.getClass().getField("connection").get(handle);
+            if (!connectionSendTarget.isInstance(connection)) {
+                LOG.fine("practice: packet send skipped, connection is "
+                        + (connection == null ? "null" : connection.getClass().getName())
+                        + ", expected " + connectionSendTarget.getName());
+                return;
+            }
             connectionSend.invoke(connection, packet);
         } catch (Throwable failure) {
             LOG.fine("practice: packet send failed: " + describe(failure));
