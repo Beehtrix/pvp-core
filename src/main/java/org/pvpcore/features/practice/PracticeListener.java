@@ -1,10 +1,16 @@
 package org.pvpcore.features.practice;
 
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.EnderCrystal;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.TNTPrimed;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -22,12 +28,15 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
-import org.bukkit.event.player.PlayerAdvancementDoneEvent;
+import org.bukkit.event.player.PlayerInteractAtEntityEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.event.player.PlayerRecipeDiscoverEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.pvpcore.features.practice.bot.BotDecisions;
+import org.pvpcore.features.practice.bot.PracticeBot;
+import org.pvpcore.features.practice.bot.PracticeDamageAuth;
 import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.model.PracticeSession;
 import org.pvpcore.features.practice.world.PocketDimensionManager;
@@ -48,20 +57,12 @@ public final class PracticeListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onQuit(PlayerQuitEvent event) {
-        if (manager.isBot(event.getPlayer().getUniqueId())) {
-            event.quitMessage(null);
-            return;
-        }
         manager.endSession(event.getPlayer().getUniqueId(), EndReason.QUIT);
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onJoin(PlayerJoinEvent event) {
         Player joiner = event.getPlayer();
-        if (manager.isBot(joiner.getUniqueId())) {
-            event.joinMessage(null);
-            return;
-        }
         if (manager.bridge() != null) {
             for (org.pvpcore.features.practice.bot.PracticeBot bot : manager.bots()) {
                 PracticeSession owner = manager.sessionOfBot(bot.uuid());
@@ -73,68 +74,97 @@ public final class PracticeListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.LOWEST)
-    public void onRecipeDiscover(PlayerRecipeDiscoverEvent event) {
-        if (manager.isBot(event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST)
-    public void onAdvancement(PlayerAdvancementDoneEvent event) {
-        if (manager.isBot(event.getPlayer().getUniqueId())) {
-            event.message(null);
-        }
+    @EventHandler
+    public void onBotDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
+        manager.endSession(event.getEntity().getUniqueId(), EndReason.DEATH);
     }
 
     @EventHandler
-    public void onBotDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
-        if (!manager.isBot(event.getEntity().getUniqueId())) {
-            manager.endSession(event.getEntity().getUniqueId(), EndReason.DEATH);
+    public void onBotEntityDeath(org.bukkit.event.entity.EntityDeathEvent event) {
+        PracticeBot bot = manager.botByEntityUuid(event.getEntity().getUniqueId());
+        if (bot == null) {
             return;
         }
         event.getDrops().clear();
         event.setDroppedExp(0);
-        event.deathMessage(null);
-        manager.respawnBot(event.getEntity().getUniqueId());
+        manager.respawnBot(bot.uuid());
     }
 
     @EventHandler(ignoreCancelled = true)
-    public void onBotDamage(org.bukkit.event.entity.EntityDamageByEntityEvent event) {
-        if (!(event.getEntity() instanceof Player victim)
-                || !manager.isBot(victim.getUniqueId())) {
-            return;
-        }
-        PracticeSession session = manager.sessionOfBot(victim.getUniqueId());
-        if (session == null || event.getCause() == org.bukkit.event.entity.EntityDamageEvent.DamageCause.VOID) {
-            return;
-        }
-        org.bukkit.entity.Entity damager = event.getDamager();
-        boolean owner = damager instanceof Player attacker
-                && attacker.getUniqueId().equals(session.ownerId());
-        if (!owner) {
+    public void onBotDamageByEntity(org.bukkit.event.entity.EntityDamageByEntityEvent event) {
+        if (event.getEntity() instanceof LivingEntity victim
+                && !handleBotDamage(victim, event.getDamager(), event.getCause())) {
             event.setCancelled(true);
-            return;
         }
-        org.pvpcore.features.practice.bot.PracticeBot bot = session.bot();
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onBotDamage(org.bukkit.event.entity.EntityDamageEvent event) {
+        if (event instanceof org.bukkit.event.entity.EntityDamageByEntityEvent) {
+            return; // already handled by onBotDamageByEntity
+        }
+        if (event.getEntity() instanceof LivingEntity victim
+                && !handleBotDamage(victim, null, event.getCause())) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** @return true when the damage may proceed (not a bot, no session, VOID, or authorised bot damage). */
+    private boolean handleBotDamage(LivingEntity victim, org.bukkit.entity.Entity damager,
+                                    org.bukkit.event.entity.EntityDamageEvent.DamageCause cause) {
+        PracticeBot bot = manager.botByEntityUuid(victim.getUniqueId());
         if (bot == null) {
-            return;
+            return true;
+        }
+        PracticeSession session = manager.sessionOfBot(bot.uuid());
+        if (session == null
+                || cause == org.bukkit.event.entity.EntityDamageEvent.DamageCause.VOID) {
+            return true;
+        }
+        java.util.UUID attributedPlayerId = null;
+        if (damager instanceof Player player) {
+            attributedPlayerId = player.getUniqueId();
+        } else if (damager instanceof Projectile projectile
+                && projectile.getShooter() instanceof Player shooter) {
+            attributedPlayerId = shooter.getUniqueId();
+        }
+        boolean explosiveInBounds = (damager instanceof EnderCrystal || damager instanceof TNTPrimed)
+                && dimension.isWithinArenaBounds(session, damager.getLocation());
+        boolean blockExplosionInBounds = cause == org.bukkit.event.entity.EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
+                && dimension.isWithinArenaBounds(session, victim.getLocation());
+        if (!PracticeDamageAuth.isDamageAllowed(session.ownerId(), attributedPlayerId,
+                explosiveInBounds, blockExplosionInBounds)) {
+            return false;
         }
         bot.onDamaged();
-        if (victim.isBlocking() && damager instanceof Player attacker
-                && org.bukkit.Tag.ITEMS_AXES.isTagged(
-                        attacker.getInventory().getItemInMainHand().getType())) {
+        if (damager instanceof Player attacker
+                && Tag.ITEMS_AXES.isTagged(attacker.getInventory().getItemInMainHand().getType())
+                && BotDecisions.shieldStunApplies(bot.isBlockingTracked(), Bukkit.getCurrentTick(),
+                        bot.shieldDisabledUntilTick())) {
             bot.onShieldStunned();
         }
+        return true;
     }
 
     @EventHandler
     public void onBotResurrect(org.bukkit.event.entity.EntityResurrectEvent event) {
-        if (event.getEntity() instanceof Player player && manager.isBot(player.getUniqueId())) {
-            PracticeSession session = manager.sessionOfBot(player.getUniqueId());
-            if (session != null && session.bot() != null) {
-                session.bot().onTotemPop(event.getHand());
-            }
+        PracticeBot bot = manager.botByEntityUuid(event.getEntity().getUniqueId());
+        if (bot != null) {
+            bot.onTotemPop(event.getHand());
+        }
+    }
+
+    @EventHandler
+    public void onBotInteractEntity(PlayerInteractEntityEvent event) {
+        if (manager.isBotEntity(event.getRightClicked().getUniqueId())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onBotInteractAtEntity(PlayerInteractAtEntityEvent event) {
+        if (manager.isBotEntity(event.getRightClicked().getUniqueId())) {
+            event.setCancelled(true);
         }
     }
 
