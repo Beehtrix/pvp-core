@@ -19,4 +19,9 @@ public final class PracticeDamageAuth {
         return (ownerId != null && ownerId.equals(attributedPlayerId))
                 || explosiveInBounds || blockExplosionInBounds;
     }
+
+    /** LOCAL fallback for the arena-bounds test: true iff the distance is within a non-negative max. */
+    public static boolean inLocalRange(double distanceBlocks, double maxDistanceBlocks) {
+        return maxDistanceBlocks >= 0 && distanceBlocks <= maxDistanceBlocks;
+    }
 }
