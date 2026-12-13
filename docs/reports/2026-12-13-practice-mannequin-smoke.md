@@ -175,3 +175,15 @@ Build: ``.\gradlew.bat clean check shadowJar`` PASS at `7955248`; jar deployed b
 **Routed-back fixes:** #5/#13-refill -> Task 4/2 (live resurrect->refill wiring; manual/synthetic invocation works, live event path does not). #6-anchor -> Task 4 worth a look: CUSTOM-cause explosions are cancelled even in-bounds; if anchor explosions in an overworld-type dimension produce BLOCK_EXPLOSION the allow path is fine but unverified — confirm intended CUSTOM handling.
 
 Counts: 10 PASS / 3 FAIL (#5, #6-anchor, #13-refill-subitem) / 0 NOT RUN.
+
+---
+
+## Targeted rerun (refill fix, HEAD 9523e28)
+
+`.\gradlew.bat clean check shadowJar` PASS at `9523e28`; deployed by absolute path + restart. Real client SmokeTester, lethal damage by charged netherite-sword hits (bot HP pre-set to 0.5 via server_eval, natural regen off for measurement; vanilla totem Regen II then heals HP 1->~3 between hit and sample in all pops).
+
+- **#5 totem refill (PE present): PASS.** Kit loaded via GUI (public Netherite OP: totem in offhand, reserve totems=2, ping=0). Pop 1 (offhand): HP 0.5 -> pop -> 1 (sampled 3 after regen effect), offhand refilled `TOTEM_OF_UNDYINGx1`, reserve 2->1 (exactly one). Pop 2 (offhand, after repositioning; first attempt missed from knockback range): resurrect events recorded (2x OFF_HAND), offhand refilled again, reserve 1->0. Repeatable.
+- **Ping 100 ms pop: PASS.** Ping raised 0->25->50->70->100 ms via GUI slot 28, OP kit reloaded (reserve back to 2). Pop: offhand refilled, reserve 2->1.
+- **#13 refill sub-item (PE absent): PASS.** PE jar moved aside (.bak at server root), restart: log `practice: enabled.`, antitotemghost off (not installed). Starter summon; totem placed in main hand via server_eval (recorded method; reserve totems=2). Lethal hit: HP->1 (sampled 3), main hand refilled `TOTEM_OF_UNDYINGx1`, reserve 2->1 exactly. PE jar restored + restart; final state: server RUNNING with PE present and the 9523e28 jar.
+
+Earlier full-run results stand except #5 and #13-refill, which now PASS. #6-anchor remains FAIL as recorded above (not in targeted scope).
