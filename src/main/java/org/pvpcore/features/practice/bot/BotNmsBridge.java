@@ -545,6 +545,62 @@ public final class BotNmsBridge {
                 }
             }
             netty.pipeline().addLast(new ReleasingOutboundHandler());
+            addPassThroughHandlers(netty.pipeline());
+        }
+
+        /**
+         * Names mirror PacketEvents' handler-name constants (verified vs PE 2.14.0).
+         * Pass-throughs exist so plugins that look the handlers up by name (e.g.
+         * FlectonePulse's shaded PE sendPacketSilently fallback) find a context
+         * instead of NPE-ing on {@code pipeline.context(name) == null}; packets
+         * then flow to the releasing outbound handler / are dropped by the fake
+         * channel as designed. Real PE handlers are NOT installed (PE's own
+         * initializer deliberately skips fake channels).
+         */
+        private static void addPassThroughHandlers(io.netty.channel.ChannelPipeline pipeline) {
+            if (pipeline.get("pe-decoder-packetevents") == null) {
+                try {
+                    if (pipeline.get("splitter") != null) {
+                        pipeline.addAfter("splitter", "pe-decoder-packetevents",
+                                new PassThroughHandler());
+                    } else {
+                        pipeline.addFirst("pe-decoder-packetevents", new PassThroughHandler());
+                    }
+                } catch (Throwable failure) {
+                    LOG.fine("practice: pe-decoder pass-through add failed: " + describe(failure));
+                }
+            }
+            if (pipeline.get("pe-encoder-packetevents") == null) {
+                try {
+                    if (pipeline.get("encoder") != null) {
+                        pipeline.addBefore("encoder", "pe-encoder-packetevents",
+                                new PassThroughHandler());
+                    } else {
+                        pipeline.addLast("pe-encoder-packetevents", new PassThroughHandler());
+                    }
+                } catch (Throwable failure) {
+                    LOG.fine("practice: pe-encoder pass-through add failed: " + describe(failure));
+                }
+            }
+            if (pipeline.get("pe-connection-handler-packetevents") == null) {
+                try {
+                    if (pipeline.get("encoder") != null) {
+                        pipeline.addBefore("encoder", "pe-connection-handler-packetevents",
+                                new PassThroughHandler());
+                    } else {
+                        pipeline.addLast("pe-connection-handler-packetevents",
+                                new PassThroughHandler());
+                    }
+                } catch (Throwable failure) {
+                    LOG.fine("practice: pe-connection-handler pass-through add failed: "
+                            + describe(failure));
+                }
+            }
+        }
+
+        /** Forwards inbound reads and outbound writes unchanged (ChannelDuplexHandler defaults). */
+        private static final class PassThroughHandler
+                extends io.netty.channel.ChannelDuplexHandler {
         }
 
         private static final class ReleasingOutboundHandler
