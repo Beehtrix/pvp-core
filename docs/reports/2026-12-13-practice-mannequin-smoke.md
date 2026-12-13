@@ -115,3 +115,35 @@ summoned. This must be captured in the re-run after the Task 3 fix
   `BotNmsBridge resolved` line, Craftwire `server_info` healthy, TPS ~20).
 - `/practice` opens the Practice GUI in the real client and teleports the
   owner into `pvpcore_practice` (session start works).
+
+---
+
+## Rerun (2026-12-14) — ABORTED mid-run
+
+Aborted on controller instruction: another session took over the live test
+server. The earlier results above are preserved unchanged; this section
+records only what the rerun established before the abort. **Not a PASS.**
+
+- Build/deploy done by this rerun: `.\gradlew.bat check` PASS and
+  `.\gradlew.bat clean shadowJar` PASS at commit `39a2ddc`; jar copied
+  (absolute path, 5,104,542 bytes) to `plugins\pvp-core-1.0.0.jar`;
+  `TestServer.ps1 restart` run once by this rerun (~00:38, log showed
+  `practice: enabled.`, Craftwire `server-4`).
+- Real client `SmokeTester` started and logged in (LoginCore); `/practice`
+  opened the Practice GUI; **Summon bot (slot 11) now works** — mannequin
+  spawned at 0,100,0.5 in `pvpcore_practice`, hp 20, correct starter-kit
+  equipment (netherite sword main hand, shield offhand, full netherite
+  armor) and reserve (bow, 16 arrows, 4 splash potions, 8 golden apples,
+  4 ender pearls, 2 totems), session label `starter`.
+- Item #1 partially verified before abort: `getOnlinePlayers()` =
+  `[SmokeTester]` only, client tab list = SmokeTester only, server log shows
+  no bot join/`PracticeBot` lines (only `SmokeTester joined the game`).
+- Everything from item #2 onward (sword/knockback, RF1 shield/axe, RF3
+  totem/editor, RF2 explosions/projectile, regen, RF4 death/respawn,
+  interact, leave/reset, RF5 PacketEvents-absent) was **NOT RUN** in this
+  rerun due to the abort.
+- PacketEvents jar was **not** moved by this rerun.
+- After this rerun's restart, the server was restarted again by the other
+  session (Craftwire `server-5`, then `server-6` ~00:50, log `Done`). Per
+  instruction the server was left RUNNING exactly as found; the SmokeTester
+  client started by this rerun was stopped cleanly (`stopped:true`).
