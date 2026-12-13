@@ -21,6 +21,9 @@ import java.util.UUID;
  */
 public class MannequinBotBridge {
 
+    // 1 engages blocking immediately per 2026-12-13 spike.
+    public static final int NUDGE_REMAINING_TICKS = 1;
+
     private final PracticeManager manager;
 
     public MannequinBotBridge(PracticeManager manager) {
@@ -70,14 +73,31 @@ public class MannequinBotBridge {
         // Registry before setBot: listeners can recognise the bot from the first event.
         manager.registerBot(bot);
         session.setBot(bot);
-        if (manager.plugin() != null) {
-            Player owner = Bukkit.getPlayer(session.ownerId());
-            if (owner != null && owner.isOnline()) {
-                owner.showEntity(manager.plugin(), mannequin);
+        try {
+            if (manager.plugin() != null) {
+                Player owner = Bukkit.getPlayer(session.ownerId());
+                if (owner != null && owner.isOnline()) {
+                    owner.showEntity(manager.plugin(), mannequin);
+                }
             }
-        }
-        if (session.settings() != null) {
-            bot.applyKit(session.settings().kitContents());
+            if (session.settings() != null) {
+                bot.applyKit(session.settings().kitContents());
+            }
+        } catch (Exception failure) {
+            try {
+                if (mannequin.isValid()) {
+                    mannequin.remove();
+                }
+            } catch (Exception ignored) {
+                // best-effort rollback; the warning below still records the failure
+            }
+            manager.unregisterBot(bot);
+            session.setBot(null);
+            if (manager.plugin() != null) {
+                manager.plugin().getLogger().warning("practice: bot spawn wiring failed for owner "
+                        + session.ownerId() + ": " + failure.getMessage());
+            }
+            return null;
         }
         return bot;
     }
@@ -109,7 +129,7 @@ public class MannequinBotBridge {
                     && equipment.getItemInOffHand() != null
                     && equipment.getItemInOffHand().getType() == Material.SHIELD;
             mannequin.startUsingItem(offhandShield ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND);
-            mannequin.setActiveItemRemainingTime(1);
+            mannequin.setActiveItemRemainingTime(NUDGE_REMAINING_TICKS);
         } else {
             mannequin.clearActiveItem();
         }
@@ -122,8 +142,9 @@ public class MannequinBotBridge {
             return;
         }
         var active = mannequin.getActiveItem();
-        if (active != null && active.getType() == Material.SHIELD) {
-            mannequin.setActiveItemRemainingTime(1);
+        if (active != null && active.getType() == Material.SHIELD
+                && mannequin.getActiveItemRemainingTime() <= PracticeBot.SHIELD_BLOCK_DELAY_TICKS) {
+            mannequin.setActiveItemRemainingTime(NUDGE_REMAINING_TICKS);
         }
     }
 

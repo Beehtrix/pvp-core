@@ -59,8 +59,7 @@ public final class PracticeBot {
 
     /**
      * Stable identity for an owner's bot: the same owner/slot gets the same UUID
-     * on every spawn, so auth plugins and player-list bookkeeping see one player,
-     * not a new one each time.
+     * on every spawn, for GUI/session bookkeeping only.
      */
     public static UUID uuidFor(UUID ownerId, int gridSlot) {
         String seed = "practice:" + ownerId + ":" + gridSlot;
@@ -204,17 +203,14 @@ public final class PracticeBot {
         if (mannequin == null || !mannequin.isValid() || hand == null) {
             return false;
         }
-        int source = BotDecisions.totemSourceInReserve(reserve);
-        if (source == BotDecisions.NO_TOTEM) {
+        var equipment = mannequin.getEquipment();
+        if (equipment == null) {
             return false;
         }
-        ItemStack stack = reserve[source];
-        if (stack.getAmount() <= 1) {
-            reserve[source] = null;
-        } else {
-            stack.setAmount(stack.getAmount() - 1);
+        if (BotDecisions.takeTotemFromReserve(reserve) == BotDecisions.NO_TOTEM) {
+            return false;
         }
-        mannequin.getEquipment().setItem(hand, new ItemStack(Material.TOTEM_OF_UNDYING, 1));
+        equipment.setItem(hand, new ItemStack(Material.TOTEM_OF_UNDYING, 1));
         return true;
     }
 

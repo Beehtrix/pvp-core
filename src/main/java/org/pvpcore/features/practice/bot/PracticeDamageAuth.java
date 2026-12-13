@@ -9,13 +9,14 @@ public final class PracticeDamageAuth {
     }
 
     /**
+     * @param ownerId            session owner whose attributed damage is always allowed
      * @param attributedPlayerId direct damager if a player, else projectile shooter if a player, else null
      * @param explosiveInBounds  crystal/TNT-primed damager inside the session arena bounds
      * @param blockExplosionInBounds BLOCK_EXPLOSION cause with the victim inside the arena bounds
      */
     public static boolean isDamageAllowed(UUID ownerId, UUID attributedPlayerId,
                                           boolean explosiveInBounds, boolean blockExplosionInBounds) {
-        return ownerId != null && ownerId.equals(attributedPlayerId)
+        return (ownerId != null && ownerId.equals(attributedPlayerId))
                 || explosiveInBounds || blockExplosionInBounds;
     }
 }

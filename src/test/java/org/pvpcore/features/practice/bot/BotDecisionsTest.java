@@ -11,6 +11,7 @@ import org.pvpcore.features.practice.model.RegearMode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BotDecisionsTest {
@@ -62,6 +63,20 @@ class BotDecisionsTest {
         assertFalse(BotDecisions.regenDue(true, 19, 20, 79, 80));
         assertFalse(BotDecisions.regenDue(false, 19, 20, 80, 80));
         assertFalse(BotDecisions.regenDue(true, 20, 20, 80, 80));
+        assertFalse(BotDecisions.regenDue(true, 0, 20, 80, 80)); // dead-but-ticking: never resurrect
         assertEquals(80, BotDecisions.REGEN_PERIOD_TICKS);
+    }
+
+    @Test
+    void takeTotemFromReserveDecrementsExactlyOncePerCall() {
+        ItemStack[] reserve = new ItemStack[35];
+        reserve[8] = new ItemStack(Material.TOTEM_OF_UNDYING, 2);
+        assertEquals(8, BotDecisions.takeTotemFromReserve(reserve));
+        assertEquals(1, reserve[8].getAmount());
+        assertEquals(8, BotDecisions.takeTotemFromReserve(reserve));
+        assertNull(reserve[8]);
+        assertEquals(BotDecisions.NO_TOTEM, BotDecisions.takeTotemFromReserve(reserve));
+        assertEquals(BotDecisions.NO_TOTEM, BotDecisions.takeTotemFromReserve(null));
+        assertEquals(BotDecisions.NO_TOTEM, BotDecisions.takeTotemFromReserve(new ItemStack[0]));
     }
 }

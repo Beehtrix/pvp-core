@@ -212,10 +212,6 @@ public final class PracticeManager {
         }
     }
 
-    public void unregisterBotByUuid(UUID uuid) {
-        bots.remove(uuid);
-    }
-
     public boolean isBot(UUID id) {
         return bots.containsKey(id);
     }

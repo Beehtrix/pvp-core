@@ -75,7 +75,7 @@ public final class PracticeListener implements Listener {
     }
 
     @EventHandler
-    public void onBotDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
+    public void onOwnerDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
         manager.endSession(event.getEntity().getUniqueId(), EndReason.DEATH);
     }
 

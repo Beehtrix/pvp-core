@@ -14,7 +14,7 @@ import org.pvpcore.module.PvPCoreModule;
 import java.io.File;
 import java.util.Set;
 
-/** Practice bot feature: sessions, void arena, fake-player bot and its GUIs. */
+/** Practice bot feature: sessions, void arena, native mannequin bot and its GUIs. */
 public final class PracticeModule implements PvPCoreModule {
 
     private final PvPCorePlugin plugin;

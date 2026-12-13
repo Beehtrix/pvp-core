@@ -65,4 +65,36 @@ class BotInventoryMappingTest {
         assertTrue(BotInventoryMapping.isEmpty(new ItemStack[41]));
         assertFalse(BotInventoryMapping.isEmpty(BotInventoryMapping.starterKit()));
     }
+
+    @Test
+    void nullAndShortTemplatesAreSafe() {
+        // null template -> 35 all-null reserve slots
+        ItemStack[] fromNull = BotInventoryMapping.reserveOf(null);
+        assertEquals(35, fromNull.length);
+        for (ItemStack stack : fromNull) {
+            assertNull(stack);
+        }
+        // exactly MAIN_SLOTS (36): indices 1..35 readable, all null here
+        ItemStack[] from36 = BotInventoryMapping.reserveOf(new ItemStack[36]);
+        assertEquals(35, from36.length);
+        for (ItemStack stack : from36) {
+            assertNull(stack);
+        }
+        // shorter than MAIN_SLOTS -> all-null reserve (early return)
+        ItemStack[] from10 = BotInventoryMapping.reserveOf(new ItemStack[10]);
+        assertEquals(35, from10.length);
+        for (ItemStack stack : from10) {
+            assertNull(stack);
+        }
+        // null equipment / null template paths must not throw
+        BotInventoryMapping.applyToEquipment(null, BotInventoryMapping.starterKit());
+        Player p = server.addPlayer();
+        BotInventoryMapping.applyToEquipment(p.getEquipment(), null); // must not throw
+        ItemStack[] kit = BotInventoryMapping.templateOf(null, null);
+        assertEquals(41, kit.length);
+        for (ItemStack stack : kit) {
+            assertNull(stack);
+        }
+        assertTrue(BotInventoryMapping.isEmpty(null));
+    }
 }

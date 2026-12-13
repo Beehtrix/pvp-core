@@ -30,6 +30,24 @@ public final class BotDecisions {
         return NO_TOTEM;
     }
 
+    /**
+     * Removes exactly one totem from the first reserve stack holding one
+     * (nulling the slot at 0) and returns that index, else {@link #NO_TOTEM}.
+     */
+    public static int takeTotemFromReserve(ItemStack[] reserve35) {
+        int index = totemSourceInReserve(reserve35);
+        if (index == NO_TOTEM) {
+            return NO_TOTEM;
+        }
+        ItemStack stack = reserve35[index];
+        if (stack.getAmount() <= 1) {
+            reserve35[index] = null;
+        } else {
+            stack.setAmount(stack.getAmount() - 1);
+        }
+        return index;
+    }
+
     /** Tick at which the shield becomes usable again after a stun. */
     public static long shieldDisabledUntilTick(long nowTick, double cooldownSeconds) {
         return nowTick + Math.round(cooldownSeconds * 20);
@@ -47,7 +65,7 @@ public final class BotDecisions {
     /** True iff a passive regen heal is due this tick. */
     public static boolean regenDue(boolean naturalRegen, double health, double maxHealth,
                                    long nowTick, long nextRegenTick) {
-        return naturalRegen && health < maxHealth && nowTick >= nextRegenTick;
+        return naturalRegen && health > 0 && health < maxHealth && nowTick >= nextRegenTick;
     }
 
     public static boolean shouldRegear(RegearMode mode, double health, double threshold,
