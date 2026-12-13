@@ -38,6 +38,7 @@ public final class PracticeBot {
     private long stunnedUntilTick;
     private long lastDamageMs;
     private long lastRegearMs;
+    private boolean shieldRaised;
 
     public PracticeBot(UUID uuid, int entityId, Player bukkit, Location spawnAnchor) {
         this.uuid = uuid;
@@ -97,7 +98,7 @@ public final class PracticeBot {
         faceNearestThreat();
         boolean stunned = Bukkit.getCurrentTick() < stunnedUntilTick;
         boolean shield = settings != null && settings.isAutoShield() && hasShield();
-        bridge.setUsingShield(this, shield && !stunned);
+        setShieldRaised(shield && !stunned);
         if (settings != null) {
             applyRegen();
             applyKnockback();
@@ -201,11 +202,25 @@ public final class PracticeBot {
         refreshEquipment();
     }
 
+    /**
+     * Raises/lowers the shield only on a state change. startUsingItem must not be
+     * re-called while raised: vanilla needs 5 held ticks before blocking engages
+     * (BlocksAttacks.blockDelayTicks) and each restart resets that timer, so
+     * per-tick re-raising would leave isBlocking() permanently false.
+     */
+    private void setShieldRaised(boolean desired) {
+        if (desired == shieldRaised) {
+            return;
+        }
+        shieldRaised = desired;
+        if (bridge != null) {
+            bridge.setUsingShield(this, desired);
+        }
+    }
+
     /** Called when an axe breaks the shield: lower it and start the configured cooldown. */
     public void onShieldStunned() {
-        if (bridge != null) {
-            bridge.setUsingShield(this, false);
-        }
+        setShieldRaised(false);
         double seconds = settings == null ? 0 : settings.getShieldCooldownSeconds();
         stunnedUntilTick = Bukkit.getCurrentTick() + Math.round(seconds * 20);
     }
