@@ -68,6 +68,17 @@ class BotDecisionsTest {
     }
 
     @Test
+    void totemRefillDelayIsNeverSynchronousInsideTheResurrectEvent() {
+        // Regression (live smoke #5): at ping 0 a synchronous in-event refill hit
+        // refillTotem's isValid() guard (mannequin at 0 HP mid-event) and was dropped.
+        assertEquals(1, BotDecisions.totemRefillDelayTicks(0));
+        assertEquals(1, BotDecisions.totemRefillDelayTicks(1));
+        assertEquals(1, BotDecisions.totemRefillDelayTicks(50));
+        assertEquals(2, BotDecisions.totemRefillDelayTicks(51));
+        assertEquals(2, BotDecisions.totemRefillDelayTicks(100));
+    }
+
+    @Test
     void takeTotemFromReserveDecrementsExactlyOncePerCall() {
         ItemStack[] reserve = new ItemStack[35];
         reserve[8] = new ItemStack(Material.TOTEM_OF_UNDYING, 2);

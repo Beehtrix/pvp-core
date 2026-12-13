@@ -48,6 +48,15 @@ public final class BotDecisions {
         return index;
     }
 
+    /**
+     * Delay before a popped-hand totem refill runs. Never 0: inside the live
+     * EntityResurrectEvent the mannequin is at 0 HP and reports invalid, so a
+     * synchronous refill is dropped before vanilla finishes the pop.
+     */
+    public static long totemRefillDelayTicks(int pingMs) {
+        return Math.max(1, BotReactionScheduler.delayTicks(pingMs));
+    }
+
     /** Tick at which the shield becomes usable again after a stun. */
     public static long shieldDisabledUntilTick(long nowTick, double cooldownSeconds) {
         return nowTick + Math.round(cooldownSeconds * 20);

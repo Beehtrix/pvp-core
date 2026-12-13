@@ -179,16 +179,12 @@ public final class PracticeBot {
         lastDamageMs = System.currentTimeMillis();
     }
 
-    /** Refills the popped hand after a totem pop, delayed by the configured ping. */
+    /** Refills the popped hand after a totem pop, delayed by the configured ping (at least 1 tick; see BotDecisions). */
     public void onTotemPop(EquipmentSlot hand) {
         if (settings == null || !settings.isAutoTotem()) {
             return;
         }
-        int delay = (int) BotReactionScheduler.delayTicks(settings.getPingMs());
-        if (delay <= 0) {
-            refillTotem(hand);
-            return;
-        }
+        int delay = (int) BotDecisions.totemRefillDelayTicks(settings.getPingMs());
         Plugin owner = plugin;
         if (owner != null) {
             Bukkit.getScheduler().runTaskLater(owner, () -> refillTotem(hand), delay);
