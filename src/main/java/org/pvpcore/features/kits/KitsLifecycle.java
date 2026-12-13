@@ -20,7 +20,6 @@ import org.pvpcore.storage.kits.StorageConnectionException;
 import org.pvpcore.storage.kits.StorageManager;
 import org.pvpcore.util.kits.BackupManager;
 import org.pvpcore.util.kits.BroadcastManager;
-import org.pvpcore.util.kits.KitSlots;
 import org.pvpcore.util.kits.Lang;
 import org.pvpcore.util.kits.StyleManager;
 import org.bukkit.Bukkit;
@@ -241,10 +240,8 @@ final class KitsLifecycle {
                 GuiChatPrompt.cancelAll();
 
                 // Singletons/services that snapshot configuration in their constructors.
-                KitSlots.init(Kits.plugin, ctx.config());
                 Lang.shutdown();
                 StyleManager.shutdown();
-                ItemFilter.shutdown();
                 org.pvpcore.util.kits.LocationAccess.shutdown();
                 BroadcastManager.shutdown();
 
@@ -328,7 +325,6 @@ final class KitsLifecycle {
         quietShutdown("KitRoomDataManager", KitRoomDataManager::shutdown);
         quietShutdown("Lang",               Lang::shutdown);
         quietShutdown("StyleManager",       StyleManager::shutdown);
-        quietShutdown("ItemFilter",         ItemFilter::shutdown);
         quietShutdown("LocationAccess",     org.pvpcore.util.kits.LocationAccess::shutdown);
         quietShutdown("BroadcastManager",   BroadcastManager::shutdown);
         quietShutdown("GUI",                org.pvpcore.gui.kits.GUI::shutdown);
