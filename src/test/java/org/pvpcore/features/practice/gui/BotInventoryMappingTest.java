@@ -29,22 +29,6 @@ class BotInventoryMappingTest {
     }
 
     @Test
-    void mapsThe41SlotsToPlayerInventory() {
-        Player player = server.addPlayer();
-        ItemStack[] kit = new ItemStack[41];
-        kit[0] = new ItemStack(Material.DIAMOND_SWORD);
-        kit[36] = new ItemStack(Material.IRON_BOOTS);
-        kit[37] = new ItemStack(Material.IRON_LEGGINGS);
-        kit[38] = new ItemStack(Material.IRON_CHESTPLATE);
-        kit[39] = new ItemStack(Material.IRON_HELMET);
-        kit[40] = new ItemStack(Material.SHIELD);
-        BotInventoryMapping.applyKit(player.getInventory(), kit);
-        assertEquals(Material.DIAMOND_SWORD, player.getInventory().getItem(0).getType());
-        assertEquals(Material.IRON_BOOTS, player.getInventory().getBoots().getType());
-        assertEquals(Material.SHIELD, player.getInventory().getItemInOffHand().getType());
-    }
-
-    @Test
     void starterKitHasExactPinnedContents() {
         ItemStack[] kit = BotInventoryMapping.starterKit();
         assertEquals(41, kit.length);

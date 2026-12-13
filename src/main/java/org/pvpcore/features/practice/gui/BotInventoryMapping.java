@@ -82,21 +82,7 @@ public final class BotInventoryMapping {
         return kit;
     }
 
-    public static void applyKit(PlayerInventory inventory, ItemStack[] kit41) {
-        if (inventory == null) {
-            return;
-        }
-        for (int i = 0; i < BotSettings.MAIN_SLOTS; i++) {
-            inventory.setItem(i, cloneOrNull(kit41 == null ? null : at(kit41, i)));
-        }
-        inventory.setBoots(cloneOrNull(kit41 == null ? null : at(kit41, BotSettings.ARMOR_OFFSET)));
-        inventory.setLeggings(cloneOrNull(kit41 == null ? null : at(kit41, BotSettings.ARMOR_OFFSET + 1)));
-        inventory.setChestplate(cloneOrNull(kit41 == null ? null : at(kit41, BotSettings.ARMOR_OFFSET + 2)));
-        inventory.setHelmet(cloneOrNull(kit41 == null ? null : at(kit41, BotSettings.ARMOR_OFFSET + 3)));
-        inventory.setItemInOffHand(cloneOrNull(kit41 == null ? null : at(kit41, BotSettings.OFFHAND_SLOT)));
-    }
-
-    public static ItemStack[] fromPlayerInventory(PlayerInventory inventory) {
+    public static ItemStack[] templateFromPlayerInventory(PlayerInventory inventory) {
         ItemStack[] kit = new ItemStack[BotSettings.KIT_SLOTS];
         if (inventory == null) {
             return kit;

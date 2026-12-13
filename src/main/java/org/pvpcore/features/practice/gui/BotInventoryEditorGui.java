@@ -64,7 +64,7 @@ public final class BotInventoryEditorGui extends GuiScreen {
                         GuiTheme.hint("Click", "copy")),
                 (p, e) -> {
                     SoundManager.playClick(p);
-                    ItemStack[] own = BotInventoryMapping.fromPlayerInventory(p.getInventory());
+                    ItemStack[] own = BotInventoryMapping.templateFromPlayerInventory(p.getInventory());
                     System.arraycopy(own, 0, template, 0, template.length);
                     refresh();
                 }, player), 0, 5);

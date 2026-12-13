@@ -5,9 +5,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.config.Messages;
-import org.pvpcore.features.practice.bot.BotNmsBridge;
 import org.pvpcore.features.practice.bot.BotPingPacketListener;
-import org.pvpcore.features.practice.bot.NmsClassResolver;
+import org.pvpcore.features.practice.bot.MannequinBotBridge;
 import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.world.PocketDimensionManager;
 import org.pvpcore.module.PvPCoreModule;
@@ -18,20 +17,13 @@ import java.util.Set;
 /** Practice bot feature: sessions, void arena, fake-player bot and its GUIs. */
 public final class PracticeModule implements PvPCoreModule {
 
-    /**
-     * Bukkit metadata key set on every practice bot's player. Other plugins
-     * (e.g. an auth plugin) can check {@code player.hasMetadata(BOT_METADATA)}
-     * to skip bots without depending on pvp-core.
-     */
-    public static final String BOT_METADATA = "pvpcore_practice_bot";
-
     private final PvPCorePlugin plugin;
     private PracticeConfig config;
     private PracticeMessages messages;
     private PracticeCommand command;
     private PocketDimensionManager dimension;
     private PracticeManager manager;
-    private BotNmsBridge bridge;
+    private MannequinBotBridge bridge;
     private PracticeListener listener;
     private org.bukkit.scheduler.BukkitTask botTickTask;
     private Object pingListener;
@@ -72,10 +64,8 @@ public final class PracticeModule implements PvPCoreModule {
                 }
             });
             manager = new PracticeManager(plugin, config, dimension);
-            bridge = new BotNmsBridge(manager,
-                    NmsClassResolver.defaultResolver(getClass().getClassLoader()));
+            bridge = new MannequinBotBridge(manager);
             manager.setBridge(bridge);
-            bridge.resolve();
             listener = new PracticeListener(manager, config, dimension);
             plugin.getServer().getPluginManager().registerEvents(listener, plugin);
             botTickTask = plugin.getServer().getScheduler().runTaskTimer(plugin,
@@ -140,9 +130,9 @@ public final class PracticeModule implements PvPCoreModule {
         enable(plugin);
     }
 
-    /** True when the feature is enabled and its dependencies resolved. */
+    /** True when the feature is enabled in config. */
     public boolean available() {
-        return config != null && config.enabled() && (bridge == null || bridge.isAvailable());
+        return config != null && config.enabled();
     }
 
     public PracticeConfig config() {
