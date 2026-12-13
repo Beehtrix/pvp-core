@@ -97,6 +97,38 @@ class CommentPreservingWriterTest {
         assertTrue(out.contains("  combat-zone: false\n  combat-zone-radius: 10\n"), out);
     }
 
+    @Test
+    void emptyValuedKeyIsRewrittenNotDuplicated() throws IOException {
+        // "enabled:" has a null value, so the tree diff cannot see it; it must still be rewritten
+        // in place, not appended a second time (a duplicate key would make the file unmanageable).
+        String text = "enabled:\nother: 1\n";
+        ConfigurationNode before = parse(text);
+        ConfigurationNode after = before.copy();
+        ConfigDocumentIO.put(after, "enabled", false);
+
+        assertEquals("enabled: false\nother: 1\n",
+                CommentPreservingWriter.patch(text, before, after, text));
+    }
+
+    @Test
+    void renamingLastChildKeepsTheSectionInPlace() throws IOException {
+        String text = "# about parent\nparent:\n  x: 1\n";
+        ConfigurationNode after = parse("# about parent\nparent:\n  y: 3\n");
+
+        assertEquals("# about parent\nparent:\n  y: 3\n",
+                CommentPreservingWriter.patch(text, parse(text), after, text));
+    }
+
+    @Test
+    void crlfInputIsNormalizedAndPatched() throws IOException {
+        String text = "a: 1\r\nb: 2\r\n";
+        ConfigurationNode before = parse(text);
+        ConfigurationNode after = before.copy();
+        ConfigDocumentIO.put(after, "b", 3);
+
+        assertEquals("a: 1\nb: 3\n", CommentPreservingWriter.patch(text, before, after, text));
+    }
+
     // ---- refusals: the writer must throw and never guess
 
     @Test

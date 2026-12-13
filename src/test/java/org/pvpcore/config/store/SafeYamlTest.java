@@ -33,6 +33,17 @@ class SafeYamlTest {
     }
 
     @Test
+    void backupsNeverOverwriteEachOther() throws Exception {
+        Path file = dir.resolve("a.yml");
+        Files.writeString(file, "x: 1\n");
+        Path first = SafeYaml.backup(file);
+        Path second = SafeYaml.backup(file);
+        assertNotEquals(first, second);
+        assertTrue(Files.exists(first));
+        assertTrue(Files.exists(second));
+    }
+
+    @Test
     void replaceAtomicallyLeavesNoTmp() throws Exception {
         Path file = dir.resolve("a.yml");
         SafeYaml.replaceAtomically(file, "x: 1\n");

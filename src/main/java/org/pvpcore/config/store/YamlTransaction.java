@@ -37,6 +37,7 @@ public final class YamlTransaction {
     }
 
     private final List<Edit> edits = new ArrayList<>();
+    private final java.util.Set<Path> targets = new java.util.HashSet<>();
 
     /**
      * Structured edit through Bukkit YAML. Rewrites the whole file, so comments are lost.
@@ -44,6 +45,7 @@ public final class YamlTransaction {
      */
     public YamlTransaction edit(Path file, Consumer<YamlConfiguration> change) {
         Path target = file.toAbsolutePath().normalize();
+        register(target);
         edits.add(new Edit(target, current -> {
             YamlConfiguration yaml = new YamlConfiguration();
             try {
@@ -59,8 +61,17 @@ public final class YamlTransaction {
 
     /** Comment-preserving edit. The transform receives the current text and returns the new text. */
     public YamlTransaction editText(Path file, TextEdit transform) {
-        edits.add(new Edit(file.toAbsolutePath().normalize(), transform));
+        Path target = file.toAbsolutePath().normalize();
+        register(target);
+        edits.add(new Edit(target, transform));
         return this;
+    }
+
+    /** Two edits of one file would both start from the same text and silently lose the first. */
+    private void register(Path target) {
+        if (!targets.add(target)) {
+            throw new IllegalArgumentException("the same file is edited twice in one transaction: " + target);
+        }
     }
 
     public void commit() throws IOException {

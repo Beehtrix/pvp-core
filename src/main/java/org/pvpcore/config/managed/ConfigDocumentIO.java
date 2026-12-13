@@ -51,16 +51,17 @@ public final class ConfigDocumentIO {
     }
 
     /**
-     * Parses YAML text through a temp file, the one path verified in Gate A. Used for the
-     * user's file, the bundled template, and the verify-before-write check.
+     * Parses YAML text in memory. Used for the user's file, the bundled template, and the
+     * verify-before-write check.
      */
     public static ConfigurationNode parseText(String text) throws IOException {
-        Path tmp = Files.createTempFile("pvpcore-parse-", ".yml");
         try {
-            Files.writeString(tmp, text, StandardCharsets.UTF_8);
-            return read(tmp);
-        } finally {
-            Files.deleteIfExists(tmp);
+            return YamlConfigurationLoader.builder()
+                    .nodeStyle(NodeStyle.BLOCK)
+                    .indent(2)
+                    .buildAndLoadString(text);
+        } catch (Exception e) {
+            throw new IOException("not readable as YAML (" + e.getMessage() + ")", e);
         }
     }
 

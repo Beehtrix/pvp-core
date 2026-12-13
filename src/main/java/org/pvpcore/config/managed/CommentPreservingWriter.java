@@ -78,6 +78,13 @@ final class CommentPreservingWriter {
             if (newLeaves.get(parentKey) == ConfigTree.EmptyMap.INSTANCE) {
                 return setLeaf(result, parentKey, ConfigTree.EmptyMap.INSTANCE);
             }
+            // Keep the section in place when the new tree still has children under it;
+            // deleting it now would make the later add append it at the end with a second comment.
+            boolean stillUsed = newLeaves.keySet().stream()
+                    .anyMatch(k -> k.startsWith(parentKey + ConfigTree.SEP));
+            if (stillUsed) {
+                break;
+            }
             result = deleteLines(result, parent);
         }
         return result;
@@ -105,6 +112,12 @@ final class CommentPreservingWriter {
     private static String addLeaf(String text, String key, Object value, YamlLines template) {
         List<String> path = ConfigTree.split(key);
         YamlLines idx = YamlLines.index(text);
+
+        // The key line may exist while the tree diff cannot see it (an explicit empty value
+        // such as "enabled:"). Rewrite that line instead of appending a duplicate key.
+        if (idx.byKey.containsKey(key)) {
+            return setLeaf(text, key, value);
+        }
 
         int anchorDepth = 0;
         YamlLines.Entry anchor = null;

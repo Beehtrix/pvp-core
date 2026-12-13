@@ -59,7 +59,12 @@ public final class SafeYaml {
 
     /** Copies the current file to {@code <name>.bak-<utc-stamp>} and returns the backup path. */
     public static Path backup(Path file) throws IOException {
-        Path target = file.resolveSibling(file.getFileName() + ".bak-" + STAMP.format(Instant.now()));
+        String base = file.getFileName() + ".bak-" + STAMP.format(Instant.now());
+        Path target = file.resolveSibling(base);
+        // Millisecond stamps can collide when several writes happen at once; never overwrite a backup.
+        for (int suffix = 1; Files.exists(target); suffix++) {
+            target = file.resolveSibling(base + "-" + suffix);
+        }
         Files.copy(file, target, StandardCopyOption.COPY_ATTRIBUTES, StandardCopyOption.REPLACE_EXISTING);
         return target;
     }

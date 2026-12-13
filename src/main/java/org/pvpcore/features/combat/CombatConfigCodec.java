@@ -20,7 +20,7 @@ public final class CombatConfigCodec implements ConfigCodec<CombatConfig> {
     @Override
     public CombatConfig decode(ConfigurationNode root, ConfigDiagnostics d) {
         return new CombatConfig(
-                ConfigValues.bool(root, "enabled", true, d),
+                ConfigValues.bool(root, "enabled", false, d),
                 ConfigValues.boundedLong(root, "tag-duration-seconds",
                         CombatConfig.DEFAULT_TAG_DURATION_SECONDS, CombatConfig.MAX_TAG_DURATION_SECONDS, d)
                         * NANOS_PER_SECOND,

@@ -22,7 +22,7 @@ class CombatConfigCodecTest {
         ConfigDiagnostics d = new ConfigDiagnostics();
         CombatConfig c = new CombatConfigCodec().decode(parse("config-version: 1\n"), d);
 
-        assertTrue(c.enabled());
+        assertFalse(c.enabled());
         assertEquals(15 * SECOND, c.tagDurationNanos());
         assertEquals(PenaltyMode.DROP, c.penaltyMode());
         assertTrue(c.triggerExplosions());
@@ -84,7 +84,7 @@ class CombatConfigCodecTest {
         ConfigDiagnostics d = new ConfigDiagnostics();
         CombatConfig c = new CombatConfigCodec().decode(parse("enabled: \"yes\"\n"), d);
 
-        assertTrue(c.enabled());
+        assertFalse(c.enabled());
         assertEquals(1, d.warnings().size());
     }
 }

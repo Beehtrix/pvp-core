@@ -58,6 +58,13 @@ class YamlTransactionTest {
     }
 
     @Test
+    void duplicateEditOfTheSameFileIsRejected(@TempDir Path dir) {
+        Path a = dir.resolve("a.yml");
+        YamlTransaction tx = new YamlTransaction().editText(a, current -> current);
+        assertThrows(IllegalArgumentException.class, () -> tx.editText(a, current -> current));
+    }
+
+    @Test
     void textEditFailureChangesNoFile(@TempDir Path dir) throws IOException {
         Path a = dir.resolve("a.yml");
         Path b = dir.resolve("b.yml");
