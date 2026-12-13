@@ -1,6 +1,7 @@
 package org.pvpcore.features.practice.bot;
 
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -251,6 +252,15 @@ public final class BotNmsBridge {
             Object playerList = server.getClass().getMethod("getPlayerList").invoke(server);
             placeNewPlayer.invoke(playerList, connection, handle, cookie);
 
+            // Fake players inherit the server-default gamemode; on creative-default
+            // servers the bot would be invulnerable and take no damage. (setGameMode
+            // is void on the 1.21.11 API floor, so verify by reading it back.)
+            bukkit.setGameMode(GameMode.SURVIVAL);
+            if (bukkit.getGameMode() != GameMode.SURVIVAL) {
+                LOG.warning("practice: gamemode change to SURVIVAL did not stick for bot " + name
+                        + " (still " + bukkit.getGameMode() + "); an auth plugin may be cancelling"
+                        + " gamemode changes for the bot - bot spawned anyway but may take no damage");
+            }
             isolate(bot, session);
             org.pvpcore.features.practice.gui.BotInventoryMapping.applyKit(
                     bukkit.getInventory(), session.settings().kitContents());
