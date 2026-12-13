@@ -32,11 +32,21 @@ public final class CoreConfig {
         return config().getBoolean(key(id), fallback);
     }
 
-    /** Persists {@code mechanics.<id>.enabled}. */
-    public void setEnabled(String id, boolean enabled) {
-        FileConfiguration config = config();
-        config.set(key(id), enabled);
-        plugin.saveConfig();
+    /**
+     * Persists mechanics.<id>.enabled through the safe writer. Returns false when the
+     * file cannot be written safely, so the caller can report it. The in-memory state
+     * of the mechanic is not changed by this method.
+     */
+    public boolean setEnabled(String id, boolean enabled) {
+        java.nio.file.Path file = plugin.getDataFolder().toPath().resolve("config.yml");
+        try {
+            org.pvpcore.config.store.SafeYaml.update(file, yaml -> yaml.set(key(id), enabled));
+            plugin.reloadConfig();
+            return true;
+        } catch (java.io.IOException e) {
+            plugin.getLogger().severe("Could not save mechanic '" + id + "' state: " + e.getMessage());
+            return false;
+        }
     }
 
     public void reload() {
