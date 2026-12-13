@@ -9,6 +9,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockFadeEvent;
 import org.bukkit.event.block.BlockFormEvent;
@@ -16,6 +17,7 @@ import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
@@ -24,6 +26,7 @@ import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRecipeDiscoverEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.model.PracticeSession;
@@ -54,8 +57,26 @@ public final class PracticeListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onJoin(PlayerJoinEvent event) {
-        if (manager.isBot(event.getPlayer().getUniqueId())) {
+        Player joiner = event.getPlayer();
+        if (manager.isBot(joiner.getUniqueId())) {
             event.joinMessage(null);
+            return;
+        }
+        if (manager.bridge() != null) {
+            for (org.pvpcore.features.practice.bot.PracticeBot bot : manager.bots()) {
+                PracticeSession owner = manager.sessionOfBot(bot.uuid());
+                if (owner != null && owner.ownerId().equals(joiner.getUniqueId())) {
+                    continue;
+                }
+                manager.bridge().hideBotFrom(bot, joiner);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onRecipeDiscover(PlayerRecipeDiscoverEvent event) {
+        if (manager.isBot(event.getPlayer().getUniqueId())) {
+            event.setCancelled(true);
         }
     }
 
@@ -69,6 +90,7 @@ public final class PracticeListener implements Listener {
     @EventHandler
     public void onBotDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
         if (!manager.isBot(event.getEntity().getUniqueId())) {
+            manager.endSession(event.getEntity().getUniqueId(), EndReason.DEATH);
             return;
         }
         event.getDrops().clear();
@@ -195,6 +217,16 @@ public final class PracticeListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onForm(BlockFormEvent event) {
+        record(event.getBlock(), event.getBlock().getBlockData());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBurn(BlockBurnEvent event) {
+        record(event.getBlock(), event.getBlock().getBlockData());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onSpread(BlockSpreadEvent event) {
         record(event.getBlock(), event.getBlock().getBlockData());
     }
 

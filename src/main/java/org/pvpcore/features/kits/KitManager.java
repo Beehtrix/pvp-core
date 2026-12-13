@@ -86,6 +86,29 @@ public class KitManager {
         });
     }
 
+    /**
+     * Connects one queued write to the cache's revision state. A failed write rolls back only
+     * while it still owns the visible contents; an unknown baseline is reloaded, never guessed.
+     */
+    static void trackWrite(KitCache cache, KitCache.Mutation mutation, CompletableFuture<Void> write,
+                           Runnable reloadUnknownBaseline) {
+        write.whenComplete((unused, error) -> {
+            if (error == null) {
+                cache.mutationCommitted(mutation);
+                return;
+            }
+            boolean known = cache.isKnown(mutation.id());
+            cache.mutationFailed(mutation);
+            if (!known) reloadUnknownBaseline.run();
+        });
+    }
+
+    private void reloadFromStorage(String id, int size) {
+        Runnable load = () -> store.loadKitEntryFromDB(id, size);
+        if (Bukkit.isPrimaryThread()) load.run();
+        else context.plugin().getServer().getScheduler().runTask(context.plugin(), load);
+    }
+
     private org.bukkit.configuration.file.FileConfiguration config() {
         return context.config();
     }
@@ -151,6 +174,22 @@ public class KitManager {
 
     public StorageWorkQueue storageWork() { return store.storageWork(); }
 
+    /** In-memory writes that have not reached storage yet; the export overlays them. */
+    public Map<String, String> pendingWritesSnapshot() { return store.pendingWritesSnapshot(); }
+
+    /** Marks any in-flight read snapshot for {@code id} stale after a direct storage write. */
+    public void invalidate(String id) { store.invalidate(id); }
+
+    /** Reserves a token for an external read-modify-write (purge); later writes supersede it. */
+    public long beginExternalMutation(String id) {
+        store.invalidate(id);
+        return store.generation(id);
+    }
+
+    public long generation(String id) { return store.generation(id); }
+
+    public boolean isCurrent(String id, long generation) { return store.isCurrent(id, generation); }
+
     /** Replays failed-write recovery files before any cache load is queued. */
     void replayFailedWrites() {
         store.replayRecoveryFiles();
@@ -201,16 +240,10 @@ public class KitManager {
             return false;
         }
         String id = enderchest ? IDUtil.getECId(uuid, slot) : IDUtil.getPlayerKitId(uuid, slot);
-        ItemStack[] previous = cache.getRaw(id);
-        cacheKit(id, prepared);
-        CompletableFuture<Void> write = store.saveKitToDB(id);
-        write.whenComplete((unused, error) -> {
-            if (error != null) {
-                // Revert in-memory cache so it does not claim an unsaved kit.
-                if (previous == null) cache.remove(id);
-                else cache.cacheKit(id, KitContents.copy(previous));
-            }
-        });
+        KitCache.Mutation mutation = cache.beginMutation(id, prepared);
+        CompletableFuture<Void> write = store.saveKitToDB(id, mutation.contents());
+        trackWrite(cache, mutation, write,
+                () -> reloadFromStorage(id, enderchest ? KitContents.ENDERCHEST_SIZE : KitContents.INVENTORY_SIZE));
         if (silent) {
             // Editor autosaves, kit swaps and share deliveries must not spam chat.
             return true;
@@ -247,26 +280,30 @@ public class KitManager {
         if (prepared == null) return KitSaveResult.rejected();
 
         String id = IDUtil.getPlayerKitId(uuid, slot);
-        ItemStack[] previous = cache.getRaw(id);
-        cacheKit(id, prepared);
-        CompletableFuture<Void> write = store.saveKitToDB(id);
-        write.whenComplete((unused, error) -> {
-            if (error != null) {
-                if (previous == null) cache.remove(id);
-                else cache.cacheKit(id, KitContents.copy(previous));
-            }
-        });
+        KitCache.Mutation mutation = cache.beginMutation(id, prepared);
+        CompletableFuture<Void> write = store.saveKitToDB(id, mutation.contents());
+        trackWrite(cache, mutation, write, () -> reloadFromStorage(id, KitContents.INVENTORY_SIZE));
         return new KitSaveResult(true, write);
     }
 
     public boolean savePublicKit(Player player, String id, ItemStack[] contents) {
         if (player == null) return false;
-        if (!savePublicKit(id, contents)) {
+        ItemFilter filter = itemFilter();
+        if (filter != null) contents = filter.sanitizeKit(contents);
+        ItemStack[] prepared = KitContents.prepare(contents, false);
+        if (prepared == null) {
             lang().send(player, "error.empty-kit");
             return false;
         }
+        String key = IDUtil.getPublicKitId(id);
+        KitCache.Mutation mutation = cache.beginMutation(key, prepared);
+        CompletableFuture<Void> write = store.saveKitToDB(key, mutation.contents());
+        trackWrite(cache, mutation, write, () -> reloadFromStorage(key, KitContents.INVENTORY_SIZE));
+        write.whenComplete((unused, error) -> {
+            if (error == null) cache.markPublicState(id, PublicKitState.LOADED);
+        });
         String savedId = id;
-        reportWhenWritten(context.plugin(), player.getUniqueId(), store.savePublicKitToDB(id), (recipient, ok) -> {
+        reportWhenWritten(context.plugin(), player.getUniqueId(), write, (recipient, ok) -> {
             if (ok) {
                 lang().send(recipient, "success.public-kit-saved", "kitname", savedId);
             } else {
@@ -279,12 +316,15 @@ public class KitManager {
     /** Caches a public kit. Call savePublicKitToDB after preparing a batch of public kits. */
 
     public boolean savePublicKit(String id, ItemStack[] contents) {
+        // shortcut: two-step callers (starter seeding, admin command) cache optimistically without
+        // revision rollback; use savePublicKit(Player, ...) when the write outcome must roll back.
         if (id == null || id.isBlank()) return false;
         ItemFilter filter = itemFilter();
         if (filter != null) contents = filter.sanitizeKit(contents);
         ItemStack[] prepared = KitContents.prepare(contents, false);
         if (prepared == null) return false;
         cacheKit(IDUtil.getPublicKitId(id), prepared);
+        cache.markPublicState(id, PublicKitState.LOADED); // contents are now present, regardless of the DB write
         return true;
     }
 
@@ -353,15 +393,21 @@ public class KitManager {
     }
 
     public void loadPlayerDataFromDB(UUID uuid) {
-        store.loadPlayerDataFromDB(uuid, maxConfiguredSlots(), (inv, ec) -> restoreSelections(uuid, inv, ec));
+        // The session loader reads config and publishes cache state on the server thread.
+        if (Bukkit.isPrimaryThread()) {
+            sessions.loadPlayerDataAsync(uuid);
+            return;
+        }
+        context.plugin().getServer().getScheduler().runTask(context.plugin(),
+                () -> sessions.loadPlayerDataAsync(uuid));
     }
 
-    public void loadPlayerKitFromDB(UUID uuid, int slot) {
-        store.loadPlayerKitFromDB(uuid, slot);
+    public CompletableFuture<Void> loadPlayerKitFromDB(UUID uuid, int slot) {
+        return store.loadPlayerKitFromDB(uuid, slot);
     }
 
-    public void loadPlayerEnderchestFromDB(UUID uuid, int slot) {
-        store.loadPlayerEnderchestFromDB(uuid, slot);
+    public CompletableFuture<Void> loadPlayerEnderchestFromDB(UUID uuid, int slot) {
+        return store.loadPlayerEnderchestFromDB(uuid, slot);
     }
 
     public void savePlayerKitsToDB(UUID uuid) {
@@ -402,32 +448,60 @@ public class KitManager {
         store.shutdown(config());
     }
 
-    public void loadPublicKitFromDB(String id) {
-        store.loadPublicKitFromDB(id);
+    public CompletableFuture<Void> loadPublicKitFromDB(String id) {
+        return store.loadPublicKitFromDB(id);
+    }
+
+    public PublicKitState publicKitState(String id) {
+        return cache.publicState(id);
+    }
+
+    public CompletableFuture<Void> publicKitLoadFuture(String id) {
+        return cache.publicLoad(id);
     }
 
     /**
-     * Seeds bundled starter contents for declared public kits missing contents.
+     * Seeds bundled starter contents once every declared public kit has a known state.
      * With {@code onlyIfNoneExisting}, seeds nothing unless no declared kit has
-     * contents yet (fresh-install shape). Returns how many kits were seeded.
+     * contents (fresh-install shape); otherwise seeds only confirmed-missing kits.
      */
-    public int seedStarterPublicKits(boolean onlyIfNoneExisting) {
+    public CompletableFuture<Integer> seedStarterPublicKits(boolean onlyIfNoneExisting) {
         java.util.List<String> declaredIds = getPublicKitList().stream().map(kit -> kit.id).toList();
-        return onlyIfNoneExisting
-                ? StarterKits.seedIfNoPublicContents(this, declaredIds)
-                : StarterKits.seedMissing(this, declaredIds);
+        java.util.List<CompletableFuture<Void>> loads =
+                declaredIds.stream().map(this::loadPublicKitFromDB).toList();
+        return CompletableFuture
+                .allOf(loads.toArray(CompletableFuture[]::new))
+                .handle((unused, error) -> onlyIfNoneExisting
+                        ? StarterKits.seedIfNoPublicContents(this, declaredIds)
+                        : StarterKits.seedMissing(this, declaredIds));
     }
 
     public void deletePublicKit(String id) {
-        store.deletePublicKit(id);
+        String key = IDUtil.getPublicKitId(id);
+        if (!deleteCached(key, KitContents.INVENTORY_SIZE,
+                () -> cache.markPublicState(id, PublicKitState.MISSING))) {
+            store.deletePublicKit(id);
+            cache.markPublicState(id, PublicKitState.MISSING);
+        }
     }
 
     public boolean deleteKit(UUID uuid, int slot) {
-        return store.deleteKit(uuid, slot);
+        return deleteCached(IDUtil.getPlayerKitId(uuid, slot), KitContents.INVENTORY_SIZE, () -> { });
     }
 
     public boolean deleteEnderchest(UUID uuid, int slot) {
-        return store.deleteEnderchest(uuid, slot);
+        return deleteCached(IDUtil.getECId(uuid, slot), KitContents.ENDERCHEST_SIZE, () -> { });
+    }
+
+    private boolean deleteCached(String id, int size, Runnable onCommitted) {
+        if (!cache.contains(id)) return false;
+        KitCache.Mutation mutation = cache.beginMutation(id, null);
+        CompletableFuture<Void> write = store.queueDelete(id);
+        trackWrite(cache, mutation, write, () -> reloadFromStorage(id, size));
+        write.whenComplete((unused, error) -> {
+            if (error == null) onCommitted.run();
+        });
+        return true;
     }
 
     // ------------------------------------------------------------------ kind-based API
@@ -443,11 +517,11 @@ public class KitManager {
     }
 
     /**
-     * The cached contents without copying, or null. For rendering only (GUI cards, previews):
-     * it avoids cloning up to 41 stacks per slot per redraw. Callers must never modify it.
+     * An owned copy of the cached contents, or null. Kept as a separate name from {@link #get}
+     * for rendering call sites; it no longer exposes the internal array.
      */
     public ItemStack[] peek(KitKind kind, UUID uuid, int slot) {
-        return cache.getRaw(kind.id(uuid, slot));
+        return KitContents.copy(cache.getRaw(kind.id(uuid, slot)));
     }
 
     /** Read-only view of a premade kit, see {@link #peek}. */

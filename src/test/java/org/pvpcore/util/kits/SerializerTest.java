@@ -59,6 +59,41 @@ class SerializerTest {
     }
 
     @Test
+    void structuralValidationRejectsWrongSlotCount() {
+        String data = Serializer.itemStackArrayToBase64(new ItemStack[30]);
+        assertThrows(java.io.IOException.class,
+                () -> Serializer.validateItemArrayStructure(data, 41));
+    }
+
+    @Test
+    void structuralValidationAcceptsTheExpectedSlotCount() throws Exception {
+        String data = Serializer.itemStackArrayToBase64(new ItemStack[41]);
+        Serializer.validateItemArrayStructure(data, 41);
+    }
+
+    @Test
+    void legacyBlobIsValidatedAndDecodedWithItsDimension() throws Exception {
+        String data = legacyBlob(41);
+
+        Serializer.validateItemArrayStructure(data, 41);
+        assertEquals(41, Serializer.decodeItemArrayStrict(data, 41).length);
+        assertThrows(java.io.IOException.class,
+                () -> Serializer.validateItemArrayStructure(data, 27));
+    }
+
+    private static String legacyBlob(int size) throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (org.bukkit.util.io.BukkitObjectOutputStream oos =
+                     new org.bukkit.util.io.BukkitObjectOutputStream(out)) {
+            oos.writeInt(size);
+            // Null slots keep this a framing/dimension test; MockBukkit's ItemStack subclass is
+            // deliberately not in the production legacy allowlist.
+            for (int i = 0; i < size; i++) oos.writeObject(null);
+        }
+        return Base64.getEncoder().encodeToString(out.toByteArray());
+    }
+
+    @Test
     void strictValidationAcceptsValidBlob() throws Exception {
         ItemStack[] original = { new ItemStack(Material.DIAMOND), new ItemStack(Material.AIR) };
         String blob = Serializer.itemStackArrayToBase64(original);

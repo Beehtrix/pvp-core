@@ -211,7 +211,9 @@ public class KitDataCommand implements CommandExecutor, TabCompleter {
 
             KitDataService service = new KitDataService((org.pvpcore.commands.kits.KitsCommands.activeKits() != null ? org.pvpcore.commands.kits.KitsCommands.activeKits().storageManager() : null), org.pvpcore.commands.kits.KitsCommands.km());
             KitDataSnapshot snapshot = result.snapshot();
-            service.validateItemData(snapshot);
+            service.validateItemDataStructure(snapshot);
+            // runImport is asynchronous: bounded item decoding is scheduled onto the server thread.
+            KitDataService.joinOffMainThread(service.validateItemDataOnMainThread(snapshot));
 
             ImportPlan plan = service.analyzeImport(snapshot);
             if (plan.overwritesAnything() && !confirmed) {
@@ -312,8 +314,9 @@ public class KitDataCommand implements CommandExecutor, TabCompleter {
                 .filter(importedOwners::contains)
                 .toList();
         if (!toRefresh.isEmpty()) {
-            Bukkit.getScheduler().runTaskAsynchronously(plugin,
-                    () -> toRefresh.forEach(uuid -> org.pvpcore.commands.kits.KitsCommands.km().loadPlayerDataFromDB(uuid)));
+            // Runs on the main thread (see the runOnMain block above); the loader itself reads
+            // on the storage worker and publishes on the server thread.
+            toRefresh.forEach(uuid -> org.pvpcore.commands.kits.KitsCommands.km().loadPlayerDataFromDB(uuid));
         }
     }
 

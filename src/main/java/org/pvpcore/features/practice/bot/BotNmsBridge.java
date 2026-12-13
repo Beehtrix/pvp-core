@@ -1,7 +1,9 @@
 package org.pvpcore.features.practice.bot;
 
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -15,6 +17,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -68,8 +71,14 @@ public final class BotNmsBridge {
     private MethodHandle setPos;
     private MethodHandle getId;
     private MethodHandle connectionSend;
+    private Class<?> connectionSendTarget;
     private MethodHandle playerInfoListed;
     private MethodHandle configureInMemoryPipeline;
+    private MethodHandle setEquipmentCtor;
+    private MethodHandle getItemBySlot;
+    private MethodHandle pairOf;
+    private Object[] equipmentSlots;
+    private boolean equipmentBroadcastAvailable;
     private Object serverboundFlow;
     private Object mainHand;
     private Object offHand;
@@ -114,13 +123,16 @@ public final class BotNmsBridge {
             discard = virtual(serverPlayerClass, "discard");
             setPos = virtual(serverPlayerClass, "setPos", double.class, double.class, double.class);
             getId = virtual(serverPlayerClass, "getId");
-            connectionSend = virtual(connectionClass, "send", packetClass);
             playerInfoListed = staticMethod(playerInfoUpdateClass, "updateListed",
                     UUID.class, boolean.class);
             mainHand = enumValue(interactionHandClass, "MAIN_HAND");
             offHand = enumValue(interactionHandClass, "OFF_HAND");
             // Optional: gives other plugins the vanilla pipeline handler names they expect.
             configureInMemoryPipeline = optionalConfigurePipelineHandle();
+            // Optional: manual equipment broadcast (vanilla never syncs a fake player).
+            optionalResolveEquipment();
+            // Optional: packet send to real players (see optionalResolveConnectionSend).
+            optionalResolveConnectionSend();
 
             available = true;
             unavailableReason = null;
@@ -147,6 +159,60 @@ public final class BotNmsBridge {
     private static String describe(Throwable failure) {
         String message = failure.getMessage();
         return failure.getClass().getSimpleName() + (message == null ? "" : ": " + message);
+    }
+
+    /** Optional: equipment broadcast handles; any miss disables it, never the bridge. */
+    private void optionalResolveEquipment() {
+        try {
+            Class<?> packetClass = resolver.resolve(
+                    "net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket");
+            Class<?> slotClass = resolver.resolve("net.minecraft.world.entity.EquipmentSlot");
+            Class<?> pairClass = resolver.resolve("com.mojang.datafixers.util.Pair");
+            setEquipmentCtor = ctor(packetClass, int.class, List.class);
+            pairOf = staticMethod(pairClass, "of", Object.class, Object.class);
+            getItemBySlot = virtual(serverPlayerClass, "getItemBySlot", slotClass);
+            equipmentSlots = new Object[]{
+                    enumValue(slotClass, "MAINHAND"), enumValue(slotClass, "OFFHAND"),
+                    enumValue(slotClass, "HEAD"), enumValue(slotClass, "CHEST"),
+                    enumValue(slotClass, "LEGS"), enumValue(slotClass, "FEET")};
+            equipmentBroadcastAvailable = true;
+        } catch (Throwable absent) {
+            setEquipmentCtor = null;
+            getItemBySlot = null;
+            pairOf = null;
+            equipmentSlots = null;
+            equipmentBroadcastAvailable = false;
+            LOG.fine("practice: equipment broadcast unavailable: " + describe(absent));
+        }
+    }
+
+    /**
+     * Optional: send handle for packets TO real players. A real player's
+     * {@code connection} field is a ServerCommonPacketListenerImpl, not a
+     * {@code Connection} (that's only the bot's own fake connection). Candidates
+     * in order: the listener impl, then Connection. Both missing = sends no-op.
+     */
+    private void optionalResolveConnectionSend() {
+        connectionSend = null;
+        connectionSendTarget = null;
+        try {
+            Class<?> listenerClass = resolver.resolve(
+                    "net.minecraft.server.network.ServerCommonPacketListenerImpl");
+            connectionSend = virtual(listenerClass, "send", packetClass);
+            connectionSendTarget = listenerClass;
+            return;
+        } catch (Throwable absent) {
+            LOG.fine("practice: listener packet send unavailable, trying Connection: "
+                    + describe(absent));
+        }
+        try {
+            connectionSend = virtual(connectionClass, "send", packetClass);
+            connectionSendTarget = connectionClass;
+        } catch (Throwable absent) {
+            connectionSend = null;
+            connectionSendTarget = null;
+            LOG.fine("practice: packet send unavailable: " + describe(absent));
+        }
     }
 
     /** Optional enhancement: absent on some versions, so never fails the whole bridge. */
@@ -217,6 +283,7 @@ public final class BotNmsBridge {
             return null;
         }
         UUID uuid = PracticeBot.uuidFor(session.ownerId(), session.gridSlot());
+        PracticeBot bot = null;
         Object handle = null;
         try {
             Object server = Bukkit.getServer().getClass().getMethod("getServer").invoke(Bukkit.getServer());
@@ -231,7 +298,7 @@ public final class BotNmsBridge {
             bukkit.setMetadata(PracticeModule.BOT_METADATA,
                     new org.bukkit.metadata.FixedMetadataValue(manager.plugin(), true));
             int entityId = (int) getId.invoke(handle);
-            PracticeBot bot = new PracticeBot(uuid, entityId, bukkit, anchor);
+            bot = new PracticeBot(uuid, entityId, bukkit, anchor);
             bot.setHandle(handle);
             bot.setBridge(this);
             bot.setSettings(session.settings());
@@ -249,10 +316,24 @@ public final class BotNmsBridge {
             Object playerList = server.getClass().getMethod("getPlayerList").invoke(server);
             placeNewPlayer.invoke(playerList, connection, handle, cookie);
 
+            // Fake players inherit the server-default gamemode; on creative-default
+            // servers the bot would be invulnerable and take no damage. (setGameMode
+            // is void on the 1.21.11 API floor, so verify by reading it back.)
+            bukkit.setGameMode(GameMode.SURVIVAL);
+            if (bukkit.getGameMode() != GameMode.SURVIVAL) {
+                LOG.warning("practice: gamemode change to SURVIVAL did not stick for bot " + name
+                        + " (still " + bukkit.getGameMode() + "); an auth plugin may be cancelling"
+                        + " gamemode changes for the bot - bot spawned anyway but may take no damage");
+            }
+            // Creative spawn also leaves Entity.invulnerable set; the gamemode
+            // change alone doesn't clear it, and it silently blocks all damage.
+            bukkit.setInvulnerable(false);
             isolate(bot, session);
             org.pvpcore.features.practice.gui.BotInventoryMapping.applyKit(
                     bukkit.getInventory(), session.settings().kitContents());
             session.setBot(bot);
+            // After setBot so ownerOf() can find the owner for the broadcast.
+            broadcastEquipment(bot);
             return bot;
         } catch (Throwable failure) {
             LOG.warning("practice: bot spawn failed: " + describe(failure));
@@ -264,6 +345,9 @@ public final class BotNmsBridge {
                 }
             }
             manager.unregisterBotByUuid(uuid);
+            if (bot != null) {
+                deletePlayerData(bot);
+            }
             return null;
         }
     }
@@ -279,7 +363,26 @@ public final class BotNmsBridge {
             sendPacket(online, playerInfoListed.invoke(bot.uuid(), false));
         }
         if (owner != null) {
-            owner.hidePlayer(plugin, bot.bukkit());
+            // Owner only loses the tab-list entry; the bot must stay visible to them.
+            sendPacket(owner, playerInfoListed.invoke(bot.uuid(), false));
+        }
+    }
+
+    /** Hides a bot from a late-joining viewer (hide + unlist); no-op if unavailable. */
+    public void hideBotFrom(PracticeBot bot, Player viewer) {
+        if (!available || bot == null || viewer == null || manager == null
+                || viewer.equals(bot.bukkit())) {
+            return;
+        }
+        Plugin plugin = manager.plugin();
+        if (plugin == null) {
+            return;
+        }
+        try {
+            viewer.hidePlayer(plugin, bot.bukkit());
+            sendPacket(viewer, playerInfoListed.invoke(bot.uuid(), false));
+        } catch (Throwable failure) {
+            LOG.fine("practice: hide bot from late joiner failed: " + describe(failure));
         }
     }
 
@@ -299,11 +402,13 @@ public final class BotNmsBridge {
                 }
                 removePlayer.invoke(playerList, handle);
                 discard.invoke(handle);
-                deletePlayerData(bot);
             }
         } catch (Throwable failure) {
             LOG.warning("practice: bot removal failed: " + describe(failure));
         } finally {
+            if (handle != null) {
+                deletePlayerData(bot);
+            }
             if (manager != null) {
                 manager.unregisterBot(bot);
             }
@@ -342,7 +447,7 @@ public final class BotNmsBridge {
         try {
             if (using) {
                 Object hand = bot.bukkit() != null
-                        && !bot.bukkit().getInventory().getItemInOffHand().getType().isAir()
+                        && bot.bukkit().getInventory().getItemInOffHand().getType() == Material.SHIELD
                         ? offHand : mainHand;
                 startUsingItem.invoke(bot.handle(), hand);
             } else {
@@ -367,13 +472,51 @@ public final class BotNmsBridge {
         }
     }
 
+    /**
+     * Vanilla never broadcasts equipment changes for a fake player, so the bot
+     * would render naked to its owner. Send the equipment packet manually.
+     * No-op when the optional handles are unavailable; never throws.
+     */
+    public void broadcastEquipment(PracticeBot bot) {
+        if (!available || !equipmentBroadcastAvailable || bot == null || bot.handle() == null) {
+            return;
+        }
+        try {
+            Player owner = ownerOf(bot);
+            if (owner == null) {
+                return;
+            }
+            Object handle = bot.handle();
+            List<Object> pairs = new ArrayList<>(equipmentSlots.length);
+            for (Object slot : equipmentSlots) {
+                pairs.add(pairOf.invoke(slot, getItemBySlot.invoke(handle, slot)));
+            }
+            sendPacket(owner, setEquipmentCtor.invoke(bot.entityId(), pairs));
+        } catch (Throwable failure) {
+            LOG.fine("practice: equipment broadcast failed: " + describe(failure));
+        }
+    }
+
+    /**
+     * Sends a packet to a real player via their packet listener. The receiver's
+     * {@code connection} field is a ServerCommonPacketListenerImpl (resolved into
+     * {@code connectionSendTarget}); the bot's own fake {@code Connection} is never
+     * a send target here. Skips (fine log) when the field isn't an instance.
+     */
     public void sendPacket(Player receiver, Object packet) {
-        if (!available || receiver == null || packet == null) {
+        if (!available || receiver == null || packet == null
+                || connectionSend == null || connectionSendTarget == null) {
             return;
         }
         try {
             Object handle = receiver.getClass().getMethod("getHandle").invoke(receiver);
             Object connection = handle.getClass().getField("connection").get(handle);
+            if (!connectionSendTarget.isInstance(connection)) {
+                LOG.fine("practice: packet send skipped, connection is "
+                        + (connection == null ? "null" : connection.getClass().getName())
+                        + ", expected " + connectionSendTarget.getName());
+                return;
+            }
             connectionSend.invoke(connection, packet);
         } catch (Throwable failure) {
             LOG.fine("practice: packet send failed: " + describe(failure));
@@ -402,6 +545,62 @@ public final class BotNmsBridge {
                 }
             }
             netty.pipeline().addLast(new ReleasingOutboundHandler());
+            addPassThroughHandlers(netty.pipeline());
+        }
+
+        /**
+         * Names mirror PacketEvents' handler-name constants (verified vs PE 2.14.0).
+         * Pass-throughs exist so plugins that look the handlers up by name (e.g.
+         * FlectonePulse's shaded PE sendPacketSilently fallback) find a context
+         * instead of NPE-ing on {@code pipeline.context(name) == null}; packets
+         * then flow to the releasing outbound handler / are dropped by the fake
+         * channel as designed. Real PE handlers are NOT installed (PE's own
+         * initializer deliberately skips fake channels).
+         */
+        private static void addPassThroughHandlers(io.netty.channel.ChannelPipeline pipeline) {
+            if (pipeline.get("pe-decoder-packetevents") == null) {
+                try {
+                    if (pipeline.get("splitter") != null) {
+                        pipeline.addAfter("splitter", "pe-decoder-packetevents",
+                                new PassThroughHandler());
+                    } else {
+                        pipeline.addFirst("pe-decoder-packetevents", new PassThroughHandler());
+                    }
+                } catch (Throwable failure) {
+                    LOG.fine("practice: pe-decoder pass-through add failed: " + describe(failure));
+                }
+            }
+            if (pipeline.get("pe-encoder-packetevents") == null) {
+                try {
+                    if (pipeline.get("encoder") != null) {
+                        pipeline.addBefore("encoder", "pe-encoder-packetevents",
+                                new PassThroughHandler());
+                    } else {
+                        pipeline.addLast("pe-encoder-packetevents", new PassThroughHandler());
+                    }
+                } catch (Throwable failure) {
+                    LOG.fine("practice: pe-encoder pass-through add failed: " + describe(failure));
+                }
+            }
+            if (pipeline.get("pe-connection-handler-packetevents") == null) {
+                try {
+                    if (pipeline.get("encoder") != null) {
+                        pipeline.addBefore("encoder", "pe-connection-handler-packetevents",
+                                new PassThroughHandler());
+                    } else {
+                        pipeline.addLast("pe-connection-handler-packetevents",
+                                new PassThroughHandler());
+                    }
+                } catch (Throwable failure) {
+                    LOG.fine("practice: pe-connection-handler pass-through add failed: "
+                            + describe(failure));
+                }
+            }
+        }
+
+        /** Forwards inbound reads and outbound writes unchanged (ChannelDuplexHandler defaults). */
+        private static final class PassThroughHandler
+                extends io.netty.channel.ChannelDuplexHandler {
         }
 
         private static final class ReleasingOutboundHandler

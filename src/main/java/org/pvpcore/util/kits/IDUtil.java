@@ -65,4 +65,22 @@ public class IDUtil {
         return KitSlots.parseSlotSuffix(suffix) != null; // why: stateless slot-format parser utility
     }
 
+    /**
+     * True only for a complete ender-chest id: {@code <uuid>ec<slot>}. A UUID with a
+     * player-kit suffix, a stray {@code ec} substring or an out-of-range slot is not one.
+     */
+    public static boolean isEnderchestId(String id) {
+        if (id == null || id.length() < UUID_LENGTH + 3) {
+            return false;
+        }
+        if (!UUID_PATTERN.matcher(id.substring(0, UUID_LENGTH)).matches()) {
+            return false;
+        }
+        String suffix = id.substring(UUID_LENGTH);
+        if (!suffix.startsWith("ec")) {
+            return false;
+        }
+        return KitSlots.parseSlotSuffix(suffix.substring(2)) != null;
+    }
+
 }

@@ -40,4 +40,20 @@ class PracticeConfigTest {
         assertEquals(1, cfg.maxBotsPerPlayer());
         assertEquals(0.0, cfg.defaultShieldCooldownSeconds(), 1e-9);
     }
+
+    @Test
+    void voidFallYIsClampedBelowPlatformY() {
+        var yaml = new YamlConfiguration();
+        yaml.set("void-world.platform-y", 100);
+        yaml.set("void-world.void-fall-y", 150);
+        PracticeConfig cfg = PracticeConfig.from(yaml);
+        assertEquals(99, cfg.voidFallY());
+
+        var high = new YamlConfiguration();
+        high.set("void-world.platform-y", 9999);
+        high.set("void-world.void-fall-y", 9999);
+        PracticeConfig clamped = PracticeConfig.from(high);
+        assertEquals(300, clamped.platformY());
+        assertEquals(299, clamped.voidFallY());
+    }
 }

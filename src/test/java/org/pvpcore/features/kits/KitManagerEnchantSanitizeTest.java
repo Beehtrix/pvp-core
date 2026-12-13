@@ -147,5 +147,9 @@ class KitManagerEnchantSanitizeTest {
         @Override public boolean doesKitExistByID(String kitID) { return data.containsKey(kitID); }
         @Override public void deleteKitByID(String kitID) { data.remove(kitID); }
         @Override public Set<String> getAllKitIDs() { return Set.copyOf(data.keySet()); }
+
+        @Override public void forEachKitData(java.util.function.BiConsumer<String, String> consumer) {
+            data.forEach(consumer);
+        }
     }
 }

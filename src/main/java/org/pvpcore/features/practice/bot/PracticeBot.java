@@ -38,6 +38,8 @@ public final class PracticeBot {
     private long stunnedUntilTick;
     private long lastDamageMs;
     private long lastRegearMs;
+    private boolean shieldRaised;
+    private long shieldRaisedAtTick = -1;
 
     public PracticeBot(UUID uuid, int entityId, Player bukkit, Location spawnAnchor) {
         this.uuid = uuid;
@@ -77,15 +79,39 @@ public final class PracticeBot {
 
     public void setPlugin(Plugin plugin) { this.plugin = plugin; }
 
+    /** Re-broadcasts equipment to the owner (vanilla never syncs a fake player). */
+    public void refreshEquipment() {
+        if (bridge != null) {
+            bridge.broadcastEquipment(this);
+        }
+    }
+
     /** Faces the nearest threat, keeps the shield up and runs the defensive behaviors. */
     public void tick() {
         if (bukkit == null || !bukkit.isValid() || bridge == null || !bridge.isAvailable()) {
             return;
         }
+        // Spawn-transient: creative-default gamemode sync can (re)set invulnerable
+        // shortly after spawn; the bot must never be invulnerable.
+        if (bukkit.isInvulnerable()) {
+            bukkit.setInvulnerable(false);
+        }
         faceNearestThreat();
         boolean stunned = Bukkit.getCurrentTick() < stunnedUntilTick;
         boolean shield = settings != null && settings.isAutoShield() && hasShield();
-        bridge.setUsingShield(this, shield && !stunned);
+        setShieldRaised(shield && !stunned);
+        // Once per raise, 5 ticks in: fake-player useItemRemaining never decrements,
+        // so nudge it back by the block delay to let isBlocking() engage.
+        if (shieldRaised && shieldRaisedAtTick >= 0
+                && Bukkit.getCurrentTick() - shieldRaisedAtTick >= 5 && !bukkit.isBlocking()) {
+            try {
+                bukkit.setActiveItemRemainingTime(
+                        Math.max(0, bukkit.getActiveItemRemainingTime() - 5));
+            } catch (Throwable ignored) {
+                // No logger in this class; fail-soft - shield just won't block this raise.
+            }
+            shieldRaisedAtTick = -1;
+        }
         if (settings != null) {
             applyRegen();
             applyKnockback();
@@ -134,6 +160,7 @@ public final class PracticeBot {
         if (BotDecisions.shouldRegear(settings.getRegearMode(), bukkit.getHealth(),
                 settings.getRegearHealthThreshold(), now - lastDamageMs)) {
             BotInventoryMapping.applyKit(bukkit.getInventory(), settings.kitContents());
+            refreshEquipment();
             lastRegearMs = now;
         }
     }
@@ -174,24 +201,43 @@ public final class PracticeBot {
         }
         ItemStack one = stack.clone();
         one.setAmount(1);
-        if (BotDecisions.totemGoesToOffhand(settings.isAutoShield())) {
-            inventory.setItemInOffHand(one);
-        } else {
-            inventory.setItemInMainHand(one);
-        }
         stack.setAmount(stack.getAmount() - 1);
         if (stack.getAmount() <= 0) {
             inventory.setItem(source, null);
         } else {
             inventory.setItem(source, stack);
         }
+        if (BotDecisions.totemGoesToOffhand(settings.isAutoShield())) {
+            inventory.setItemInOffHand(one);
+        } else {
+            inventory.setItemInMainHand(one);
+        }
+        refreshEquipment();
+    }
+
+    /**
+     * Raises/lowers the shield only on a state change. startUsingItem must not be
+     * re-called while raised: vanilla needs 5 held ticks before blocking engages
+     * (BlocksAttacks.blockDelayTicks) and each restart resets that timer, so
+     * per-tick re-raising would leave isBlocking() permanently false.
+     */
+    private void setShieldRaised(boolean desired) {
+        if (desired == shieldRaised) {
+            return;
+        }
+        shieldRaised = desired;
+        if (bridge != null) {
+            bridge.setUsingShield(this, desired);
+        }
+        // Fake-player tick never decrements useItemRemaining (verified live 26.3), so
+        // held ticks never reach vanilla's 5-tick block delay; tick() nudges the
+        // remaining time once per raise instead (timestamp = raise tick, -1 = done).
+        shieldRaisedAtTick = desired ? Bukkit.getCurrentTick() : -1;
     }
 
     /** Called when an axe breaks the shield: lower it and start the configured cooldown. */
     public void onShieldStunned() {
-        if (bridge != null) {
-            bridge.setUsingShield(this, false);
-        }
+        setShieldRaised(false);
         double seconds = settings == null ? 0 : settings.getShieldCooldownSeconds();
         stunnedUntilTick = Bukkit.getCurrentTick() + Math.round(seconds * 20);
     }

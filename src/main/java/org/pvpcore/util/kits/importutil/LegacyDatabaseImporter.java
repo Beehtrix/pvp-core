@@ -82,10 +82,21 @@ public class LegacyDatabaseImporter {
             }
 
             StorageManager storage = kits.storageManager();
-            if (storage instanceof SQLite sqlite) {
-                sqlite.runInTransaction(() -> pending.forEach(storage::saveKitDataByID));
+            Runnable writes = () -> {
+                if (storage instanceof SQLite sqlite) {
+                    sqlite.runInTransaction(() -> pending.forEach(storage::saveKitDataByID));
+                } else {
+                    pending.forEach(storage::saveKitDataByID);
+                }
+            };
+            // Share the ordered queue with normal kit writes and mark the imported ids stale so
+            // an in-flight load cannot republish pre-import contents.
+            org.pvpcore.features.kits.KitManager kitManager = kits.kitManager();
+            if (kitManager != null && kitManager.storageWork() != null) {
+                pending.keySet().forEach(kitManager::invalidate);
+                kitManager.storageWork().run(writes).join();
             } else {
-                pending.forEach(storage::saveKitDataByID);
+                writes.run();
             }
 
             sender.sendMessage("\u00A7aImport complete! Successfully transferred " + pending.size() + " kits/enderchests.");

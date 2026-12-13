@@ -37,6 +37,14 @@ final class KitRecordStore {
     private final Logger logger;
     private final Map<String, String> failedWrites = new ConcurrentHashMap<>();
     private final StorageGenerations generations = new StorageGenerations();
+    /** Publications waiting for their bounded slice of the server thread. */
+    private static final int PUBLIC_KIT_DECODE_BATCH = 10;
+    private final java.util.Queue<Publication> publications = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private final java.util.concurrent.atomic.AtomicBoolean publicationScheduled =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    private record Publication(String id, Runnable work) {
+    }
     /** Recovery files still on disk and the kit ids they may contain (see replayRecoveryFiles). */
     private final Map<Path, ConcurrentHashMap<String, String>> recoveryEntries = new ConcurrentHashMap<>();
 
@@ -95,6 +103,11 @@ final class KitRecordStore {
         return generations.get(id);
     }
 
+    /** Makes any read snapshot captured for {@code id} stale. */
+    void invalidate(String id) {
+        generations.bump(id);
+    }
+
     boolean isCurrent(String id, long captured) {
         return generations.isCurrent(id, captured);
     }
@@ -134,6 +147,10 @@ final class KitRecordStore {
                 FailedWriteRecovery.rewrite(file.getKey(), file.getValue());
             }
         }
+    }
+
+    Map<String, String> pendingWritesSnapshot() {
+        return Map.copyOf(failedWrites);
     }
 
     CompletableFuture<Void> retryFailedWrites() {
@@ -185,7 +202,12 @@ final class KitRecordStore {
     }
 
     CompletableFuture<Void> saveKitToDB(String key) {
-        ItemStack[] snapshot = KitContents.copy(cache.getRaw(key));
+        return saveKitToDB(key, cache.getRaw(key));
+    }
+
+    /** Persists exactly this snapshot, never whatever the cache happens to hold later. */
+    CompletableFuture<Void> saveKitToDB(String key, ItemStack[] contents) {
+        ItemStack[] snapshot = KitContents.copy(contents);
         if (snapshot == null) return CompletableFuture.completedFuture(null);
         String data = Serializer.itemStackArrayToBase64(snapshot);
         return queueWrite(key, data);
@@ -210,6 +232,8 @@ final class KitRecordStore {
             addPendingWrite(writes, IDUtil.getECId(uuid, i));
         }
         if (writes.isEmpty()) return;
+        Map<String, KitCache.Mutation> mutations = new LinkedHashMap<>();
+        writes.keySet().forEach(key -> mutations.put(key, cache.beginMutation(key, cache.getRaw(key))));
         // Same staleness guarantee as queueWrite: a read in flight is stale from enqueue time.
         writes.keySet().forEach(generations::bump);
         storageWork.run(() -> {
@@ -224,7 +248,10 @@ final class KitRecordStore {
                 failedWrites.remove(key);
                 invalidateRecoveryEntry(key);
             });
-        }, () -> writes.forEach(failedWrites::put));
+        }, () -> writes.forEach(failedWrites::put)).whenComplete((unused, error) -> {
+            if (error == null) mutations.values().forEach(cache::mutationCommitted);
+            else mutations.values().forEach(cache::mutationFailed);
+        });
     }
 
     private void addPendingWrite(Map<String, String> writes, String key) {
@@ -245,54 +272,117 @@ final class KitRecordStore {
         }
     }
 
-    void loadKitEntryFromDB(String id, int size) {
-        loadKitEntry(id, size, generation(id));
-    }
-
-    private void loadKitEntry(String id, int size, long captured) {
-        // Honor pending failed writes so a stale DB row cannot clobber recovered data.
-        String data = readStoredData(id);
-        if (!isCurrent(id, captured)) return; // a newer write won; discard this snapshot
-        if (!isStoredData(data)) return;
-        try {
-            ItemStack[] decoded = decodeKit(data, size);
-            if (decoded != null) {
-                cache.cacheKit(id, decoded);
+    CompletableFuture<Void> loadKitEntryFromDB(String id, int size) {
+        long captured = generation(id);
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        storageWork.<String>supply(() -> readStoredData(id)).whenComplete((data, error) -> {
+            if (error != null) {
+                done.completeExceptionally(error);
+                return;
             }
-        } catch (IOException e) {
-            logger.warning("Cannot load kit " + id + ": " + e.getMessage());
-        }
+            try {
+                context.plugin().getServer().getScheduler().runTask(context.plugin(), () -> {
+                    try {
+                        KitPublish.publish(cache, generations, id, data, size, captured, logger);
+                        done.complete(null);
+                    } catch (Throwable failure) {
+                        done.completeExceptionally(failure);
+                    }
+                });
+            } catch (IllegalStateException disabled) {
+                done.completeExceptionally(disabled); // plugin disabled: nothing may publish
+            }
+        });
+        return done;
     }
 
-    void loadPlayerKitFromDB(UUID uuid, int slot) {
-        loadKitEntryFromDB(IDUtil.getPlayerKitId(uuid, slot), KitContents.INVENTORY_SIZE);
+    CompletableFuture<Void> loadPlayerKitFromDB(UUID uuid, int slot) {
+        return loadKitEntryFromDB(IDUtil.getPlayerKitId(uuid, slot), KitContents.INVENTORY_SIZE);
     }
 
-    void loadPlayerEnderchestFromDB(UUID uuid, int slot) {
-        loadKitEntryFromDB(IDUtil.getECId(uuid, slot), KitContents.ENDERCHEST_SIZE);
-    }
-
-    void loadPlayerDataFromDB(UUID uuid, int max, java.util.function.BiConsumer<String, String> restoreSelections) {
-        for (int slot = 1; slot <= max; slot++) {
-            loadPlayerKitFromDB(uuid, slot);
-        }
-        for (int slot = 1; slot <= max; slot++) {
-            loadPlayerEnderchestFromDB(uuid, slot);
-        }
-        restoreSelections.accept(readStoredData(KitSelection.kitKey(uuid)), readStoredData(KitSelection.enderchestKey(uuid)));
+    CompletableFuture<Void> loadPlayerEnderchestFromDB(UUID uuid, int slot) {
+        return loadKitEntryFromDB(IDUtil.getECId(uuid, slot), KitContents.ENDERCHEST_SIZE);
     }
 
     /**
-     * Queues the public-kit read on the storage worker so enabling/reloading never blocks the
-     * server thread on the database. The cache is concurrent, so the result is applied there.
+     * Queues the public-kit read on the storage worker and tracks its lifecycle state. Callers
+     * may join the returned future from any thread: publication happens on the server thread.
      */
-    void loadPublicKitFromDB(String id) {
+    CompletableFuture<Void> loadPublicKitFromDB(String id) {
         String key = IDUtil.getPublicKitId(id);
+        CompletableFuture<Void> existing = cache.publicLoad(id);
+        if (existing != null) {
+            return existing;
+        }
+        CompletableFuture<Void> created = new CompletableFuture<>();
+        if (cache.registerPublicLoad(id, created) != created) {
+            return cache.publicLoad(id);
+        }
+        long config = cache.configGeneration();
         long captured = generation(key);
-        storageWork.<Void>supply(() -> {
-            loadKitEntry(key, KitContents.INVENTORY_SIZE, captured);
-            return null;
+        storageWork.<String>supply(() -> readStoredData(key)).whenComplete((data, error) -> {
+            if (error != null) {
+                cache.finishPublicLoad(id, PublicKitState.FAILED, error);
+                return;
+            }
+            enqueuePublication(id, () -> finishPublicKitLoad(id, key, data, captured, config));
         });
+        return created;
+    }
+
+    /** Server thread only: publishes one public kit and records its terminal state. */
+    private void finishPublicKitLoad(String id, String key, String data, long captured, long config) {
+        if (cache.configGeneration() != config) {
+            return; // reloaded: the old future was already cancelled, never publish into the new registry
+        }
+        KitPublish.Outcome outcome = KitPublish.publish(cache, generations, key, data,
+                KitContents.INVENTORY_SIZE, captured, logger);
+        switch (outcome) {
+            case PUBLISHED -> cache.finishPublicLoad(id, PublicKitState.LOADED, null);
+            case ABSENT -> cache.finishPublicLoad(id, PublicKitState.MISSING, null);
+            case CORRUPT -> cache.finishPublicLoad(id, PublicKitState.FAILED,
+                    new IllegalStateException("Corrupt public kit: " + id));
+            case DISCARDED -> cache.finishPublicLoad(id, PublicKitState.UNLOADED, null);
+        }
+    }
+
+    /**
+     * Publications are drained a bounded number per tick, so 5,000 configured public kits
+     * cannot all decode in one tick.
+     */
+    private void enqueuePublication(String id, Runnable work) {
+        publications.add(new Publication(id, work));
+        schedulePublications();
+    }
+
+    private void schedulePublications() {
+        if (!publicationScheduled.compareAndSet(false, true)) return;
+        try {
+            context.plugin().getServer().getScheduler().runTask(context.plugin(), this::drainPublications);
+        } catch (IllegalStateException disabled) {
+            publicationScheduled.set(false);
+            failPublications(disabled);
+        }
+    }
+
+    private void drainPublications() {
+        try {
+            for (int i = 0; i < PUBLIC_KIT_DECODE_BATCH; i++) {
+                Publication next = publications.poll();
+                if (next == null) break;
+                next.work().run();
+            }
+        } finally {
+            publicationScheduled.set(false);
+            if (!publications.isEmpty()) schedulePublications();
+        }
+    }
+
+    private void failPublications(Throwable failure) {
+        Publication next;
+        while ((next = publications.poll()) != null) {
+            cache.finishPublicLoad(next.id(), PublicKitState.UNLOADED, failure);
+        }
     }
 
     boolean deleteCachedKit(String id) {
@@ -302,12 +392,8 @@ final class KitRecordStore {
         return true;
     }
 
-    boolean deleteKit(UUID uuid, int slot) {
-        return deleteCachedKit(IDUtil.getPlayerKitId(uuid, slot));
-    }
-
-    boolean deleteEnderchest(UUID uuid, int slot) {
-        return deleteCachedKit(IDUtil.getECId(uuid, slot));
+    CompletableFuture<Void> queueDelete(String id) {
+        return queueWrite(id, DELETED);
     }
 
     void deletePublicKit(String id) {
@@ -317,7 +403,12 @@ final class KitRecordStore {
     }
 
     void shutdown(FileConfiguration config) {
+        // close() returns only after the storage worker terminated, so failedWrites below is final.
         storageWork.close();
+        if (!storageWork.isTerminatedSafely()) {
+            logger.severe("Storage worker did not terminate; skipping the recovery file so it cannot race a live worker");
+            return;
+        }
         if (!failedWrites.isEmpty()) {
             YamlConfiguration recovery = new YamlConfiguration();
             // SQLite is the only backend; the old config key never existed and wrote null.

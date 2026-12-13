@@ -19,7 +19,7 @@ public final class PracticeSession {
     private final Map<Long, BlockData> originalBlocks = new LinkedHashMap<>();
     private int gridSlot = -1;
     private Location arenaCenter;
-    private PracticeBot bot;
+    private volatile PracticeBot bot;
 
     public PracticeSession(UUID ownerId, BotSettings settings, Location returnLocation) {
         this.ownerId = ownerId;

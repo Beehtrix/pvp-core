@@ -22,11 +22,12 @@ final class StarterKits {
     private StarterKits() {
     }
 
-    /** Seeds every declared id that has no stored contents. Returns how many were seeded. */
+    /** Seeds every declared id that is confirmed missing. Returns how many were seeded. */
     static int seedMissing(KitManager km, Collection<String> declaredIds) {
         int seeded = 0;
         for (String id : declaredIds) {
-            if (km.peekPublicKit(id) != null) {
+            // Only a completed read that found nothing may be seeded: never a pending or failed one.
+            if (km.publicKitState(id) != PublicKitState.MISSING) {
                 continue;
             }
             ItemStack[] contents = starterKit(id);
@@ -41,11 +42,15 @@ final class StarterKits {
         return seeded;
     }
 
-    /** Seeds only when no declared public kit has contents (fresh install). */
+    /** Seeds only when every declared public kit finished loading and none has contents (fresh install). */
     static int seedIfNoPublicContents(KitManager km, Collection<String> declaredIds) {
         for (String id : declaredIds) {
-            if (km.peekPublicKit(id) != null) {
+            PublicKitState state = km.publicKitState(id);
+            if (state == PublicKitState.LOADED) {
                 return 0;
+            }
+            if (state != PublicKitState.MISSING) {
+                return 0; // still loading or failed: never guess
             }
         }
         return seedMissing(km, declaredIds);

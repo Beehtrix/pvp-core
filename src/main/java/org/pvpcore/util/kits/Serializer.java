@@ -215,6 +215,163 @@ public final class Serializer {
     }
 
     /**
+     * Declared slot count from the header, without constructing items. Returns -1 for the
+     * legacy Java-serialization format. Throws when the data is not decodable at all.
+     */
+    public static int declaredItemCount(String data) throws IOException {
+        if (data == null || data.isEmpty()) {
+            throw new IOException("item data is empty");
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(data);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("item data is not valid base64", e);
+        }
+        if (bytes.length < 4) {
+            throw new IOException("item data is too short to contain a length header");
+        }
+        int marker = new DataInputStream(new ByteArrayInputStream(bytes)).readInt();
+        return marker < 0 ? -1 : marker;
+    }
+
+    /**
+     * Structure-only validation for imports: Base64, declared count, expected inventory
+     * dimension, framing and payload boundaries. Never constructs {@link ItemStack}s, so it is
+     * safe on an asynchronous thread. Handles both the Paper byte format and the legacy
+     * Java-serialization format. {@code expectedSize <= 0} accepts any count.
+     */
+    public static void validateItemArrayStructure(String data, int expectedSize) throws IOException {
+        if (data == null || data.isEmpty()) {
+            throw new IOException("item data is empty");
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(data);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("item data is not valid base64", e);
+        }
+        if (bytes.length < 4) {
+            throw new IOException("item data is too short to contain a length header");
+        }
+        int marker = new DataInputStream(new ByteArrayInputStream(bytes)).readInt();
+        if (marker < 0) {
+            validateLegacyStructure(bytes, expectedSize);
+            return;
+        }
+        try (DataInputStream input = new DataInputStream(new ByteArrayInputStream(bytes))) {
+            int length = input.readInt();
+            if (length < 0 || length > MAX_ITEMS) {
+                throw new IOException("item count out of range: " + length);
+            }
+            if (expectedSize > 0 && length != expectedSize) {
+                throw new IOException("expected " + expectedSize + " inventory slots, found " + length);
+            }
+            long totalBytes = 0;
+            for (int i = 0; i < length; i++) {
+                int itemLength;
+                try {
+                    itemLength = input.readInt();
+                } catch (IOException truncated) {
+                    throw new IOException("truncated item header at index " + i, truncated);
+                }
+                if (itemLength == 0) continue; // null/air slot
+                if (itemLength < 0) {
+                    throw new IOException("negative item length at index " + i);
+                }
+                if (itemLength > MAX_ITEM_BYTES || totalBytes + itemLength > MAX_TOTAL_BYTES) {
+                    throw new IOException("item byte length out of range at index " + i);
+                }
+                byte[] itemBytes = new byte[itemLength];
+                try {
+                    input.readFully(itemBytes);
+                } catch (IOException truncated) {
+                    throw new IOException("truncated item payload at index " + i, truncated);
+                }
+                totalBytes += itemLength;
+            }
+            if (input.read() != -1) {
+                throw new IOException("trailing bytes after the declared items");
+            }
+        }
+    }
+
+    /**
+     * Strict decode for import validation: structure first (see
+     * {@link #validateItemArrayStructure}), then actual item construction. Constructs Bukkit
+     * objects, so it must run on the server thread.
+     */
+    @SuppressWarnings("deprecation")
+    public static ItemStack[] decodeItemArrayStrict(String data, int expectedSize) throws IOException {
+        validateItemArrayStructure(data, expectedSize);
+        byte[] bytes = Base64.getDecoder().decode(data);
+        int marker = new DataInputStream(new ByteArrayInputStream(bytes)).readInt();
+        if (marker < 0) {
+            return decodeLegacyStrict(bytes, expectedSize);
+        }
+        try (DataInputStream input = new DataInputStream(new ByteArrayInputStream(bytes))) {
+            int length = input.readInt();
+            ItemStack[] items = new ItemStack[length];
+            for (int i = 0; i < length; i++) {
+                int itemLength = input.readInt();
+                if (itemLength == 0) continue;
+                byte[] itemBytes = new byte[itemLength];
+                input.readFully(itemBytes);
+                try {
+                    items[i] = sanitize(ItemStack.deserializeBytes(itemBytes));
+                } catch (Exception ex) {
+                    throw new IOException("item at index " + i + " could not be deserialized", ex);
+                }
+            }
+            return items;
+        }
+    }
+
+    private static void validateLegacyStructure(byte[] bytes, int expectedSize) throws IOException {
+        try (BukkitObjectInputStream input = new BukkitObjectInputStream(new ByteArrayInputStream(bytes))) {
+            input.setObjectInputFilter(LEGACY_FILTER);
+            int length = input.readInt();
+            if (length < 0 || length > MAX_ITEMS) {
+                throw new IOException("legacy item count out of range: " + length);
+            }
+            if (expectedSize > 0 && length != expectedSize) {
+                throw new IOException("expected " + expectedSize + " inventory slots, found " + length);
+            }
+            // Item payloads are validated (with the same filter) by decodeLegacyStrict on the
+            // server thread; the filter bounds depth, references and bytes here.
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("legacy item data could not be read", e);
+        }
+    }
+
+    private static ItemStack[] decodeLegacyStrict(byte[] bytes, int expectedSize) throws IOException {
+        try (BukkitObjectInputStream input = new BukkitObjectInputStream(new ByteArrayInputStream(bytes))) {
+            input.setObjectInputFilter(LEGACY_FILTER);
+            int length = input.readInt();
+            if (length < 0 || length > MAX_ITEMS || (expectedSize > 0 && length != expectedSize)) {
+                throw new IOException("legacy item count does not match the expected inventory");
+            }
+            ItemStack[] items = new ItemStack[length];
+            for (int i = 0; i < length; i++) {
+                Object value;
+                try {
+                    value = input.readObject();
+                } catch (Exception e) {
+                    throw new IOException("legacy item at index " + i + " could not be read", e);
+                }
+                items[i] = value == null ? null : sanitize((ItemStack) value);
+            }
+            return items;
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("legacy item data could not be decoded", e);
+        }
+    }
+
+    /**
      * stacks with a non-positive amount. Guards against oversized/corrupt blobs
      * bypassing the (default-off) item filter.
      */

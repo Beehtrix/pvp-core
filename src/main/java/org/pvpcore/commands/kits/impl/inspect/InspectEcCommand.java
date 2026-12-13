@@ -29,8 +29,8 @@ public class InspectEcCommand extends AbstractInspectCommand {
     }
 
     @Override
-    protected void loadSlotFromDB(UUID targetUuid, int slot) {
-        org.pvpcore.commands.kits.KitsCommands.km().loadPlayerEnderchestFromDB(targetUuid, slot);
+    protected java.util.concurrent.CompletableFuture<Void> loadSlotFromDB(UUID targetUuid, int slot) {
+        return org.pvpcore.commands.kits.KitsCommands.km().loadPlayerEnderchestFromDB(targetUuid, slot);
     }
 
     @Override

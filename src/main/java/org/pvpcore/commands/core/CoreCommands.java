@@ -181,6 +181,9 @@ public final class CoreCommands {
         if (!runReloadStep(plugin, "combat", () -> {
             if (plugin.combat() != null) plugin.combat().reload();
         })) failures.add("combat");
+        if (!runReloadStep(plugin, "practice", () -> {
+            if (plugin.practice() != null) plugin.practice().reload();
+        })) failures.add("practice");
         if (failures.isEmpty()) {
             sender.sendMessage(plugin.messages().get("reloaded"));
         } else {

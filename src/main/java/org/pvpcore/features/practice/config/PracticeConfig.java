@@ -44,13 +44,13 @@ public final class PracticeConfig {
         this.voidDefaultEnabled = yaml.getBoolean("void-world.default-enabled", true);
         this.worldName = yaml.getString("void-world.world-name", "pvpcore_practice");
         this.gridSpacing = Math.max(512, yaml.getInt("void-world.grid-spacing", 2048));
-        this.platformY = yaml.getInt("void-world.platform-y", 100);
+        this.platformY = clamp(yaml.getInt("void-world.platform-y", 100), 1, 300);
         this.platformRadius = Math.max(1, yaml.getInt("void-world.platform-radius", 7));
         this.platformMaterial = material(yaml.getString("void-world.platform-material", "STONE"));
         this.arenaBuildRadius = Math.max(platformRadius,
                 yaml.getInt("void-world.arena-build-radius", 24));
         this.allowBlockChanges = yaml.getBoolean("void-world.allow-block-changes", true);
-        this.voidFallY = yaml.getInt("void-world.void-fall-y", 60);
+        this.voidFallY = Math.min(yaml.getInt("void-world.void-fall-y", 60), this.platformY - 1);
         this.localSpawnEnabled = yaml.getBoolean("local-spawn.enabled", true);
         this.blockWhenCombatTagged = yaml.getBoolean("block-when-combat-tagged", true);
         this.localMaxDistance = Math.max(1.0, yaml.getDouble("local-spawn.max-distance", 32.0));

@@ -1,9 +1,11 @@
 package org.pvpcore.storage;
 
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -24,6 +26,8 @@ public final class StorageWorkQueue implements AutoCloseable {
     });
     private final Logger logger;
     private final long drainTimeoutSeconds;
+    /** False when close() could not prove the worker stopped; callers must not tear down under it. */
+    private volatile boolean terminatedSafely = true;
 
     public StorageWorkQueue(Logger logger) {
         this(logger, 30);
@@ -52,7 +56,20 @@ public final class StorageWorkQueue implements AutoCloseable {
 
     public <T> CompletableFuture<T> supply(Supplier<T> work, DiscardHandler onDiscard) {
         CompletableFuture<T> future = new CompletableFuture<>();
-        executor.execute(new QueuedTask<>(future, work, onDiscard));
+        try {
+            executor.execute(new QueuedTask<>(future, work, onDiscard));
+        } catch (RejectedExecutionException rejected) {
+            // The write was accepted by the caller but never queued: same outcome as a
+            // never-started task, so the recovery handler still journals it exactly once -
+            // and before the future resolves, so the failure never precedes the journal.
+            try {
+                onDiscard.onDiscard();
+            } catch (RuntimeException handlerFailure) {
+                logger.log(Level.SEVERE, "Storage recovery handler failed on rejected submission", handlerFailure);
+            } finally {
+                future.completeExceptionally(rejected);
+            }
+        }
         return future.whenComplete((value, error) -> {
             if (error == null) return;
             Throwable cause = error instanceof java.util.concurrent.CompletionException && error.getCause() != null
@@ -73,28 +90,62 @@ public final class StorageWorkQueue implements AutoCloseable {
         }
     }
 
+    /**
+     * Recovers every task that never started: each future reaches a terminal state and each
+     * recovery handler runs at most once, even when one of them throws.
+     */
+    private void discardRemaining(List<Runnable> neverStarted) {
+        int recovered = 0;
+        for (Runnable task : neverStarted) {
+            if (!(task instanceof QueuedTask<?> queued)) continue;
+            // The recovery handler runs before the future resolves, so a caller that sees the
+            // failure can rely on the write having been journaled.
+            try {
+                queued.onDiscard().onDiscard();
+                recovered++;
+            } catch (RuntimeException handlerFailure) {
+                logger.log(Level.SEVERE, "Storage recovery handler failed", handlerFailure);
+            } finally {
+                queued.future().completeExceptionally(new CancellationException("storage queue shut down"));
+            }
+        }
+        logger.warning("Storage work queue forced shut down: " + neverStarted.size()
+                + " queued operations discarded, " + recovered + " handed to recovery");
+    }
+
     @Override
     public void close() {
         executor.shutdown();
+        boolean interrupted = false;
         try {
             // Every already-submitted write must reach a terminal state before the storage
             // layer closes: either it runs, or its discard handler journals it for recovery.
             if (!executor.awaitTermination(drainTimeoutSeconds, TimeUnit.SECONDS)) {
-                List<Runnable> neverStarted = executor.shutdownNow();
-                int recovered = 0;
-                for (Runnable task : neverStarted) {
-                    if (task instanceof QueuedTask<?> queued) {
-                        queued.onDiscard().onDiscard();
-                        recovered++;
-                    }
-                }
-                logger.warning("Storage work queue did not drain within " + drainTimeoutSeconds
-                        + "s: " + neverStarted.size() + " queued operations discarded, "
-                        + recovered + " handed to recovery");
+                discardRemaining(executor.shutdownNow());
             }
         } catch (InterruptedException e) {
-            executor.shutdownNow();
-            Thread.currentThread().interrupt();
+            interrupted = true;
+            discardRemaining(executor.shutdownNow());
         }
+        // The active worker must be gone before the recovery file is written or SQLite closes,
+        // otherwise it could still update failedWrites or touch the connection. The interrupt
+        // flag is restored only afterwards, or this wait would abort immediately.
+        try {
+            if (!executor.awaitTermination(drainTimeoutSeconds, TimeUnit.SECONDS)) {
+                terminatedSafely = false;
+                logger.severe("Storage worker did not terminate; shutdown is not safe");
+            }
+        } catch (InterruptedException e) {
+            interrupted = true;
+            terminatedSafely = false;
+            logger.severe("Interrupted while waiting for the storage worker; shutdown is not safe");
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    /** True when close() proved the storage worker terminated. */
+    public boolean isTerminatedSafely() {
+        return terminatedSafely;
     }
 }

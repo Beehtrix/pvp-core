@@ -155,12 +155,15 @@ final class KitsLifecycle {
                 try {
                     KitManager seededManager = Kits.context.kitManager();
                     if (seededManager != null) {
-                        int seeded = seededManager.seedStarterPublicKits(true);
-                        if (seeded > 0) {
-                            Kits.plugin.getLogger().info("Kits: seeded " + seeded
-                                    + " starter public kit(s); no public kit contents existed."
-                                    + " Remove ids under publickits in kits/config.yml to stop seeding.");
-                        }
+                        // Seeds only after every public kit reached a known state; a slow load
+                        // must never make existing contents look missing.
+                        seededManager.seedStarterPublicKits(true).thenAccept(seeded -> {
+                            if (seeded > 0) {
+                                Kits.plugin.getLogger().info("Kits: seeded " + seeded
+                                        + " starter public kit(s); no public kit contents existed."
+                                        + " Remove ids under publickits in kits/config.yml to stop seeding.");
+                            }
+                        });
                     }
                 } catch (RuntimeException seedingFailure) {
                     Kits.plugin.getLogger().log(Level.WARNING,
@@ -330,8 +333,15 @@ final class KitsLifecycle {
         quietShutdown("BroadcastManager",   BroadcastManager::shutdown);
         quietShutdown("GUI",                org.pvpcore.gui.kits.GUI::shutdown);
 
-        // 5. Close storage last.
-        closeDatabaseConnection(kits);
+        // 5. Close storage last, unless the storage worker could not be proven dead: closing
+        // the connection under live work would be worse than leaking it during shutdown.
+        if (Kits.context != null && Kits.context.storageWork() != null
+                && !Kits.context.storageWork().isTerminatedSafely()) {
+            if (Kits.plugin != null) Kits.plugin.getLogger().severe(
+                    "Storage worker did not terminate; leaving the database connection open");
+        } else {
+            closeDatabaseConnection(kits);
+        }
         Kits.storageManager = null;
 
         // 6. Clear static state so the old classloader can be GC'd on /reload.

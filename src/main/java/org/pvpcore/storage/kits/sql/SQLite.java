@@ -231,8 +231,7 @@ public class SQLite implements StorageManager, BackupCapable {
     }
 
     @Override
-    public Set<String> getAllKitIDs() {
-        Set<String> kitIDs = new HashSet<>();
+    public Set<String> getAllKitIDs() {        Set<String> kitIDs = new HashSet<>();
         try (Connection conn = getConnection();
              PreparedStatement ps = conn.prepareStatement("SELECT KITID FROM kits");
              ResultSet rs = ps.executeQuery()) {
@@ -243,6 +242,19 @@ public class SQLite implements StorageManager, BackupCapable {
             throw new KitStorageException(LIST_IDS, null, e);
         }
         return kitIDs;
+    }
+
+    @Override
+    public void forEachKitData(java.util.function.BiConsumer<String, String> consumer) {
+        try (Connection conn = getConnection();
+             PreparedStatement ps = conn.prepareStatement("SELECT KITID, KITDATA FROM kits");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                consumer.accept(rs.getString("KITID"), rs.getString("KITDATA"));
+            }
+        } catch (SQLException | StorageConnectionException e) {
+            throw new KitStorageException(READ, null, e);
+        }
     }
 
     private Connection getConnection() throws SQLException, StorageConnectionException {

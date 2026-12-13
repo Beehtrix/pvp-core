@@ -26,4 +26,20 @@ class CombatManagerExclusionTest {
         manager.recordPlayerCombat(new CombatContext(UUID.randomUUID(), attacker, CombatCause.PLAYER_MELEE, Attribution.DIRECT));
         assertTrue(manager.isInCombat(attacker));
     }
+
+    @Test
+    void soloTagPlayerRespectsVeto() {
+        CombatConfig config = new CombatConfig(true, TimeUnit.SECONDS.toNanos(15),
+                TimeUnit.SECONDS.toNanos(3), 2.0, PenaltyMode.NONE, true, true, false, 10.0, true);
+        CombatManager manager = new CombatManager(config);
+        UUID bot = UUID.randomUUID();
+        UUID player = UUID.randomUUID();
+        manager.setTagVeto((a, b) -> bot.equals(a) || bot.equals(b));
+
+        manager.tagPlayer(bot, CombatCause.UNKNOWN);
+        assertFalse(manager.isInCombat(bot));
+
+        manager.tagPlayer(player, CombatCause.UNKNOWN);
+        assertTrue(manager.isInCombat(player));
+    }
 }

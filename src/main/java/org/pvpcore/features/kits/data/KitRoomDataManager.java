@@ -66,7 +66,7 @@ public class KitRoomDataManager {
     private volatile long dataGeneration;
 
     private final Object metaLock = new Object();
-    private String pendingMeta;
+    private final KitRoomMetaWriter metaWriter;
     private final File metaFile;
     private final YamlConfiguration metaConfig;
 
@@ -79,6 +79,7 @@ public class KitRoomDataManager {
 
         this.metaFile = new File(plugin.getDataFolder(), "kitroom_meta.yml");
         this.metaConfig = YamlConfiguration.loadConfiguration(metaFile);
+        this.metaWriter = new KitRoomMetaWriter(plugin.getLogger(), this::writeMeta);
 
         for (int i = 0; i < MAX_PAGE_COUNT; i++) {
             ItemStack[] defaultPage = new ItemStack[KitContents.ROOM_SIZE];
@@ -180,25 +181,25 @@ public class KitRoomDataManager {
         for (int i = pageCount; i < MAX_PAGE_COUNT; i++) {
             metaConfig.set("pages." + i, null);
         }
-        synchronized (metaLock) {
-            pendingMeta = metaConfig.saveToString();
-        }
-        if (plugin.isEnabled()) {
-            org.bukkit.Bukkit.getScheduler().runTaskAsynchronously(plugin, this::flushMeta);
-        } else {
-            flushMeta();
-        }
-    }
-
-    private void flushMeta() {
         String text;
         synchronized (metaLock) {
-            text = pendingMeta;
-            pendingMeta = null;
+            text = metaConfig.saveToString();
         }
-        if (text == null) return;
+        metaWriter.submit(text);
+    }
+
+    private void writeMeta(String text) {
         try {
-            java.nio.file.Files.writeString(metaFile.toPath(), text, java.nio.charset.StandardCharsets.UTF_8);
+            java.nio.file.Path target = metaFile.toPath();
+            java.nio.file.Path tmp = target.resolveSibling(metaFile.getName() + ".tmp");
+            java.nio.file.Files.writeString(tmp, text, java.nio.charset.StandardCharsets.UTF_8);
+            try {
+                java.nio.file.Files.move(tmp, target,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException notAtomic) {
+                java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             plugin.getLogger().severe("Could not save kitroom_meta.yml: " + e.getMessage());
         }
@@ -311,80 +312,90 @@ public class KitRoomDataManager {
         int pages = pageCount;
         long generation = dataGeneration;
         org.pvpcore.storage.StorageWorkQueue queue = context.storageWork();
-        if (queue == null || !org.bukkit.Bukkit.isPrimaryThread()) {
-            publishLoadedPages(readPages(pages), generation);
+        if (queue == null) {
+            decodeAndPublish(readRawPages(pages), generation);
             return;
         }
-        // The server thread must never wait on the database: read on the storage worker,
-        // then publish the fully-read snapshot back on the main thread.
-        queue.<List<ItemStack[]>>supply(() -> readPages(pages)).whenComplete((loaded, error) -> {
+        // The server thread must never wait on the database: read raw strings on the storage
+        // worker, then decode and publish the whole snapshot on the main thread.
+        queue.<List<String>>supply(() -> readRawPages(pages)).whenComplete((raw, error) -> {
             if (error != null) {
                 plugin.getLogger().warning("Cannot load kit room: " + error.getMessage());
                 return;
             }
             try {
-                org.bukkit.Bukkit.getScheduler().runTask(plugin,
-                        () -> publishLoadedPages(loaded, generation));
+                org.bukkit.Bukkit.getScheduler().runTask(plugin, () -> decodeAndPublish(raw, generation));
             } catch (IllegalStateException disabled) {
                 // Plugin disabled while the read was in flight; the result is no longer useful.
             }
         });
     }
 
-    /**
-     * Reads every page into a fresh snapshot. A missing, deleted or corrupt page reads as
-     * {@code null} (an empty page); a storage failure aborts the whole read so a partially
-     * loaded room can never replace the current one.
-     */
-    private List<ItemStack[]> readPages(int pages) {
-        List<ItemStack[]> loaded = new ArrayList<>(pages);
+    static final int PAGE_DECODE_BATCH = 10;
+
+    /** Raw stored strings only: worker-safe, never decodes items. */
+    private List<String> readRawPages(int pages) {
+        List<String> raw = new ArrayList<>(pages);
         for (int i = 0; i < pages; i++) {
-            String input = storageManager().getKitDataByID(IDUtil.getKitRoomId(i));
-
-            // Empty, error, or tombstoned pages are empty pages, never leftovers.
-            if (input == null || input.equals("!delete")) {
-                loaded.add(null);
-                continue;
-            }
-
-            try {
-                ItemStack[] pagedata = Serializer.itemStackArrayFromBase64(input);
-
-                // Ignore legacy-deleted pages
-                if (pagedata.length == 0) {
-                    loaded.add(null);
-                    continue;
-                }
-
-                if (!KitContents.hasSize(pagedata, KitContents.ROOM_SIZE)) {
-                    throw new IOException("Expected " + KitContents.ROOM_SIZE + " kit room slots");
-                }
-                loaded.add(pagedata);
-            } catch (Exception e) {
-                plugin.getLogger().warning("Cannot load kit room page " + (i + 1) + ": " + e.getMessage());
-                loaded.add(null);
-            }
+            raw.add(storageManager().getKitDataByID(IDUtil.getKitRoomId(i)));
         }
-        return loaded;
+        return raw;
     }
 
-    /** Replaces the loaded pages wholesale; dropped when an edit superseded the read. */
-    private void publishLoadedPages(List<ItemStack[]> loaded, long generation) {
+    /** Primary thread only: decodes in bounded batches into staging, then publishes atomically. */
+    private void decodeAndPublish(List<String> raw, long generation) {
+        if (!org.bukkit.Bukkit.isPrimaryThread()) {
+            throw new IllegalStateException("Kit room decoding must run on the server thread");
+        }
+        decodeBatch(raw, 0, new ItemStack[raw.size()][], new boolean[raw.size()], generation);
+    }
+
+    private void decodeBatch(List<String> raw, int start, ItemStack[][] staging, boolean[] corrupt, long generation) {
+        if (generation != dataGeneration) {
+            return; // an edit superseded the read; never publish half a room
+        }
+        int end = Math.min(raw.size(), start + PAGE_DECODE_BATCH);
+        for (int i = start; i < end; i++) {
+            KitRoomPages.Result result = KitRoomPages.decode(raw.get(i));
+            if (result instanceof KitRoomPages.Contents contents) {
+                staging[i] = contents.items();
+            } else if (result instanceof KitRoomPages.Corrupt) {
+                corrupt[i] = true;
+                plugin.getLogger().warning("Cannot load kit room page " + (i + 1)
+                        + ": corrupt data, keeping the currently loaded contents");
+            }
+            // Missing: staging stays null and is published as an empty page.
+        }
+        if (end < raw.size()) {
+            try {
+                org.bukkit.Bukkit.getScheduler().runTask(plugin,
+                        () -> decodeBatch(raw, end, staging, corrupt, generation));
+            } catch (IllegalStateException disabled) {
+                // Shutting down: the snapshot is no longer needed.
+            }
+        } else {
+            publishStaged(staging, corrupt, generation);
+        }
+    }
+
+    /** Replaces the loaded pages wholesale, unless an edit or a corrupt page says otherwise. */
+    private void publishStaged(ItemStack[][] staging, boolean[] corrupt, long generation) {
         if (generation != dataGeneration) {
             return;
         }
-        storedPages.clear();
-        loadedAnyPage = false;
-        for (int i = 0; i < pageCount && i < loaded.size(); i++) {
-            ItemStack[] page = loaded.get(i);
-            if (page == null) {
+        for (int i = 0; i < pageCount && i < staging.length; i++) {
+            if (corrupt[i]) {
+                continue; // keep existing contents and their storedPages metadata
+            }
+            if (staging[i] == null) {
                 kitroomData.set(i, new ItemStack[KitContents.ROOM_SIZE]);
+                storedPages.remove(i);
             } else {
-                kitroomData.set(i, page);
+                kitroomData.set(i, staging[i]);
                 storedPages.add(i);
-                loadedAnyPage = true;
             }
         }
+        loadedAnyPage = !storedPages.isEmpty();
         ItemFilter filter = itemFilter();
         if (filter != null) {
             filter.clearWhitelist();
@@ -400,7 +411,7 @@ public class KitRoomDataManager {
 
     /** why: static shutdown retained for module disable/reload lifecycle cleanup of singleton-style state. */
     public static void shutdown() {
-        if (instance != null) instance.flushMeta();
+        if (instance != null) instance.metaWriter.close();
         instance = null;
     }
 }
