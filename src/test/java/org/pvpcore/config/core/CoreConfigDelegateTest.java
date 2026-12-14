@@ -43,6 +43,20 @@ class CoreConfigDelegateTest {
     }
 
     @Test
+    void refusalToPatchReturnsFalseAndLeavesValueUnchanged() throws Exception {
+        CoreConfig config = new CoreConfig(plugin);
+        // A block scalar is outside the patcher's supported subset: the write attempt must
+        // return false (not throw), because MechanicRegistry calls it after the toggle.
+        String withBlock = Files.readString(file()).replace(
+                "config-version: 1", "motd: |\n  not patchable\nconfig-version: 1");
+        Files.writeString(file(), withBlock);
+
+        assertFalse(config.setEnabled("clumps", true));
+        assertFalse(config.isEnabled("clumps", false));
+        assertEquals(withBlock, Files.readString(file()));
+    }
+
+    @Test
     void failedWriteLeavesFileAndValueUnchanged() throws Exception {
         CoreConfig config = new CoreConfig(plugin);
         String before = Files.readString(file());

@@ -30,7 +30,7 @@ final class WorldGenSettings {
                     long dayTime) {}
 
     private volatile Snapshot snapshot = new Snapshot(
-            DEFAULTS, 5000, 10000, Set.of(), false, false, false, false, 6000L);
+            DEFAULTS, 10000, 20000, Set.of(), false, false, false, false, 6000L);
 
     /** Publishes one decoded generation with a single volatile write. */
     void apply(Snapshot next) {

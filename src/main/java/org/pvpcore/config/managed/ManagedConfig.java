@@ -124,6 +124,16 @@ public final class ManagedConfig<T> {
             return publish(file, codec.decode(stored, diag), Status.OK, diag);
         }
 
+        // An invalid version value refuses the write: only a missing key means version 1.
+        Object versionRaw = stored.node(VERSION_KEY).raw();
+        if (versionRaw != null && !(versionRaw instanceof Number number
+                && number.doubleValue() == Math.rint(number.doubleValue()) && number.longValue() >= 1)) {
+            diag.warn(VERSION_KEY, "must be a whole number >= 1, got " + versionRaw
+                    + "; reading as-is and not saving");
+            ConfigDocumentIO.mergeMissing(stored, defaults);
+            return publish(file, codec.decode(stored, diag), Status.OK, diag);
+        }
+
         // The version is read from the user's own tree, before any defaults are merged in.
         int version = storedVersion(stored, diag);
         boolean versionKeyMissing = stored.node(VERSION_KEY).virtual();
@@ -185,8 +195,8 @@ public final class ManagedConfig<T> {
                 && number.intValue() >= 1) {
             return number.intValue();
         }
-        diag.warn(VERSION_KEY, "must be a whole number >= 1, got " + raw + "; treating it as version 1");
-        return 1;
+        diag.warn(VERSION_KEY, "must be a whole number >= 1, got " + raw + "; refusing to write");
+        return currentVersion;
     }
 
     private Loaded<T> publish(Path file, T value, Status status, ConfigDiagnostics diag) {

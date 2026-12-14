@@ -110,6 +110,24 @@ class WorldGenConfigCodecTest {
     }
 
     @Test
+    void codecConstantsMatchTheTemplate() throws IOException {
+        // Build guard: a CORRUPT file decodes an empty tree, so codec defaults must not
+        // drift from the bundled template values (review finding 5).
+        ConfigDiagnostics fromTemplate = new ConfigDiagnostics();
+        WorldGenConfigCodec.Loaded template = CODEC.decode(parse(template()), fromTemplate);
+        ConfigDiagnostics fromEmpty = new ConfigDiagnostics();
+        WorldGenConfigCodec.Loaded empty = CODEC.decode(parse(""), fromEmpty);
+
+        assertEquals(10000, template.snapshot().maxRadiusBlocks());
+        assertEquals(10000, empty.snapshot().maxRadiusBlocks(),
+                "codec fallback for max-radius-blocks must match the template");
+
+        assertEquals(20000, template.snapshot().worldBorderDiameter());
+        assertEquals(20000, empty.snapshot().worldBorderDiameter(),
+                "codec fallback for world-border-diameter must match the template");
+    }
+
+    @Test
     void expectedWorldsBlanksDropped() throws IOException {
         ConfigDiagnostics d = new ConfigDiagnostics();
         assertEquals(java.util.Set.of("arena-a", "arena-b"),

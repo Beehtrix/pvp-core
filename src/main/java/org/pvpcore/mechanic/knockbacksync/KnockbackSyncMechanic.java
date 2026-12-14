@@ -186,7 +186,10 @@ public final class KnockbackSyncMechanic implements Mechanic, Listener {
             return;
         }
         active = true;
-        plugin.coreConfig().setEnabled(id(), true);
+        if (!plugin.coreConfig().setEnabled(id(), true)) {
+            plugin.getLogger().warning("Knockback Sync: mechanic is active for this session but the "
+                    + "enabled state could not be saved to config.yml.");
+        }
         plugin.getLogger().info(
                 "Knockback Sync hooked into external plugin ("
                         + kbSync.getPluginMeta().getVersion()

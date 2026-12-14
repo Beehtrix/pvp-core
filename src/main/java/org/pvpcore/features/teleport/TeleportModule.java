@@ -96,11 +96,12 @@ public final class TeleportModule implements PvPCoreModule {
     @Override
     public void reload() {
         ManagedConfig.Loaded<TeleportSettings> loaded = loadSettings();
-        if (loaded.keepPrevious()) {
+        // A corrupt config must not freeze messages or RTP settings (regression from the old loadFiles).
+        if (!loaded.keepPrevious()) {
+            settings = loaded.value();
+        } else {
             plugin.getLogger().severe("teleportation: config could not be reloaded; keeping the previous settings.");
-            return;
         }
-        settings = loaded.value();
         messages = Messages.load(plugin, new File(plugin.getDataFolder(), "messages.yml"),
                 "messages.yml", "teleportation");
         if (rtp != null) {

@@ -60,7 +60,7 @@ public final class CoreConfig {
             plugin.reloadConfig();
             this.current = load();
             return true;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             plugin.getLogger().severe("Could not save mechanic '" + id + "' state: " + e.getMessage());
             return false;
         }

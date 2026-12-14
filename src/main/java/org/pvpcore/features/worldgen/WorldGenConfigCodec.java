@@ -50,12 +50,12 @@ public final class WorldGenConfigCodec implements ConfigCodec<WorldGenConfigCode
             terrain.put(biome, readTerrain(root, biome, d));
         }
 
-        int maxRadius = Math.max(0, intValue(root, "max-radius-blocks", "max-radius-blocks", 5000, d));
+        int maxRadius = Math.max(0, intValue(root, "max-radius-blocks", "max-radius-blocks", 10000, d));
         if (maxRadius < 16) {
             d.warn("max-radius-blocks", maxRadius + " is smaller than one chunk; using 16");
             maxRadius = 16;
         }
-        int border = Math.max(1, intValue(root, "world-border-diameter", "world-border-diameter", 10000, d));
+        int border = Math.max(1, intValue(root, "world-border-diameter", "world-border-diameter", 20000, d));
 
         boolean mobSpawning = ConfigValues.bool(root, "allow-mob-spawning", false, d);
         boolean weatherCycle = ConfigValues.bool(root, "allow-weather-cycle", false, d);

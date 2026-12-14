@@ -129,6 +129,20 @@ class ManagedConfigTest {
     }
 
     @Test
+    void invalidVersionValueIsNotWrittenOrMigrated(@TempDir Path dir) throws IOException {
+        // Only a missing key means version 1. A quoted "1" must not trigger migrations or a rewrite.
+        Path file = dir.resolve("c.yml");
+        String text = "config-version: \"1\"\nold: x\n";
+        Files.writeString(file, text);
+
+        var loaded = managed(RENAME_OLD_TO_NAME).loadFrom(file, TEMPLATE_V2);
+
+        assertEquals(text, Files.readString(file));
+        assertEquals(0, backups(dir));
+        assertTrue(loaded.warnings().stream().anyMatch(w -> w.contains("config-version")));
+    }
+
+    @Test
     void constructorRejectsGapInMigrations() {
         assertThrows(IllegalArgumentException.class,
                 () -> new ManagedConfig<>("test", "test.yml", 3,
