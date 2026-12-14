@@ -73,7 +73,7 @@ public final class PracticeModule implements PvPCoreModule {
             var combatManager = plugin.combat() == null ? null
                     : plugin.combat().getCombatManager();
             if (combatManager != null) {
-                combatManager.setTagVeto((a, b) -> manager.isBot(a) || manager.isBot(b));
+                combatManager.setTagVeto((a, b) -> manager.isBotEntity(a) || manager.isBotEntity(b));
             }
             if (plugin.getServer().getPluginManager().isPluginEnabled("PacketEvents")) {
                 try {

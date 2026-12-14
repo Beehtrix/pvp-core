@@ -31,8 +31,8 @@ class BotDecisionsTest {
     @Test
     void regearModesDecideIndependently() {
         assertFalse(BotDecisions.shouldRegear(RegearMode.ON_DEATH, 20, 6, 999_999)); // death path owns it
-        assertFalse(BotDecisions.shouldRegear(RegearMode.IDLE_3S, 20, 6, 59_000));
-        assertTrue(BotDecisions.shouldRegear(RegearMode.IDLE_3S, 20, 6, 60_000));
+        assertFalse(BotDecisions.shouldRegear(RegearMode.IDLE_3S, 20, 6, 2_999));
+        assertTrue(BotDecisions.shouldRegear(RegearMode.IDLE_3S, 20, 6, 3_000));
         assertTrue(BotDecisions.shouldRegear(RegearMode.THRESHOLD, 5.9, 6, 0));
         assertFalse(BotDecisions.shouldRegear(RegearMode.THRESHOLD, 6.0, 6, 0));
         assertFalse(BotDecisions.shouldRegear(RegearMode.OFF, 1, 6, 999_999));
@@ -76,6 +76,14 @@ class BotDecisionsTest {
         assertEquals(1, BotDecisions.totemRefillDelayTicks(50));
         assertEquals(2, BotDecisions.totemRefillDelayTicks(51));
         assertEquals(2, BotDecisions.totemRefillDelayTicks(100));
+    }
+
+    @Test
+    void totemRefillSkipsAfterRegearOrWhenHandAlreadyRestored() {
+        assertTrue(BotDecisions.shouldRefillTotem(7, 7, false));
+        assertFalse(BotDecisions.shouldRefillTotem(7, 8, false)); // kit applied during delay
+        assertFalse(BotDecisions.shouldRefillTotem(7, 7, true));  // hand already holds a totem
+        assertFalse(BotDecisions.shouldRefillTotem(7, 8, true));
     }
 
     @Test

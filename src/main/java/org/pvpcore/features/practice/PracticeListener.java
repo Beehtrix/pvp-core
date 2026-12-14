@@ -23,9 +23,14 @@ import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.block.BlockFertilizeEvent;
+import org.bukkit.event.block.BlockGrowEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.EntityBlockFormEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
@@ -93,7 +98,8 @@ public final class PracticeListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onBotDamageByEntity(org.bukkit.event.entity.EntityDamageByEntityEvent event) {
         if (event.getEntity() instanceof LivingEntity victim
-                && !handleBotDamage(victim, event.getDamager(), event.getCause())) {
+                && !handleBotDamage(victim, event.getDamager(), event.getCause(),
+                        damageLocation(event))) {
             event.setCancelled(true);
         }
     }
@@ -104,14 +110,19 @@ public final class PracticeListener implements Listener {
             return; // already handled by onBotDamageByEntity
         }
         if (event.getEntity() instanceof LivingEntity victim
-                && !handleBotDamage(victim, null, event.getCause())) {
+                && !handleBotDamage(victim, null, event.getCause(), damageLocation(event))) {
             event.setCancelled(true);
         }
     }
 
+    private static Location damageLocation(org.bukkit.event.entity.EntityDamageEvent event) {
+        return event.getDamageSource() != null ? event.getDamageSource().getDamageLocation() : null;
+    }
+
     /** @return true when the damage may proceed (not a bot, no session, VOID, or authorised bot damage). */
     private boolean handleBotDamage(LivingEntity victim, org.bukkit.entity.Entity damager,
-                                    org.bukkit.event.entity.EntityDamageEvent.DamageCause cause) {
+                                    org.bukkit.event.entity.EntityDamageEvent.DamageCause cause,
+                                    Location damageLocation) {
         PracticeBot bot = manager.botByEntityUuid(victim.getUniqueId());
         if (bot == null) {
             return true;
@@ -130,8 +141,9 @@ public final class PracticeListener implements Listener {
         }
         boolean explosiveInBounds = (damager instanceof EnderCrystal || damager instanceof TNTPrimed)
                 && inBounds(session, damager.getLocation(), victim.getLocation());
+        Location blockExplosionLocation = damageLocation != null ? damageLocation : victim.getLocation();
         boolean blockExplosionInBounds = cause == org.bukkit.event.entity.EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
-                && inBounds(session, victim.getLocation(), victim.getLocation());
+                && inBounds(session, blockExplosionLocation, victim.getLocation());
         if (!PracticeDamageAuth.isDamageAllowed(session.ownerId(), attributedPlayerId,
                 explosiveInBounds, blockExplosionInBounds)) {
             return false;
@@ -157,7 +169,7 @@ public final class PracticeListener implements Listener {
         return PracticeDamageAuth.inLocalRange(location.distance(botLocation), config.localMaxDistance());
     }
 
-    @EventHandler
+    @EventHandler(ignoreCancelled = true)
     public void onBotResurrect(org.bukkit.event.entity.EntityResurrectEvent event) {
         PracticeBot bot = manager.botByEntityUuid(event.getEntity().getUniqueId());
         if (bot != null) {
@@ -209,6 +221,7 @@ public final class PracticeListener implements Listener {
         }
         if (session.bot() != null && session.gridSlot() < 0
                 && session.bot().spawnAnchor() != null
+                && player.getLocation().getWorld() == session.bot().spawnAnchor().getWorld()
                 && player.getLocation().distanceSquared(session.bot().spawnAnchor())
                         > config.localMaxDistance() * config.localMaxDistance()) {
             session.bot().destroy();
@@ -263,6 +276,42 @@ public final class PracticeListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onSpread(BlockSpreadEvent event) {
         record(event.getBlock(), event.getBlock().getBlockData());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onChangeBlock(EntityChangeBlockEvent event) {
+        record(event.getBlock(), event.getBlock().getBlockData().clone());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onGrow(BlockGrowEvent event) {
+        record(event.getBlock(), event.getBlock().getBlockData().clone());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onFertilize(BlockFertilizeEvent event) {
+        record(event.getBlock(), event.getBlock().getBlockData().clone());
+        for (org.bukkit.block.BlockState state : event.getBlocks()) {
+            Block block = state.getBlock();
+            record(block, block.getBlockData().clone());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onStructureGrow(StructureGrowEvent event) {
+        if (event.getLocation() != null) {
+            Block block = event.getLocation().getBlock();
+            record(block, block.getBlockData().clone());
+        }
+        for (org.bukkit.block.BlockState state : event.getBlocks()) {
+            Block block = state.getBlock();
+            record(block, block.getBlockData().clone());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onEntityBlockForm(EntityBlockFormEvent event) {
+        record(event.getBlock(), event.getBlock().getBlockData().clone());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

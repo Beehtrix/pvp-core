@@ -27,13 +27,12 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Never retains the event's ByteBuf: the typed wrapper values are read during
  * the event and a fresh wrapper is constructed for the delayed send. Delivery is
- * monotonic per owner and the replay guard stops a re-send from being delayed again.</p>
+ * monotonic per owner and silent sends stop the re-send from being delayed again.</p>
  */
 public final class BotPingPacketListener extends PacketListenerAbstract {
 
     private final PracticeManager manager;
     private final Map<UUID, Long> lastTargetTick = new ConcurrentHashMap<>();
-    private final ThreadLocal<Boolean> replaying = ThreadLocal.withInitial(() -> false);
 
     public BotPingPacketListener(PracticeManager manager) {
         super(PacketListenerPriority.NORMAL);
@@ -60,7 +59,7 @@ public final class BotPingPacketListener extends PacketListenerAbstract {
 
     @Override
     public void onPacketSend(PacketSendEvent event) {
-        if (replaying.get() || event.isCancelled() || event.getUser() == null) {
+        if (event.isCancelled() || event.getUser() == null) {
             return;
         }
         User user = event.getUser();
@@ -135,13 +134,10 @@ public final class BotPingPacketListener extends PacketListenerAbstract {
         if (owner == null || !owner.isOnline()) {
             return;
         }
-        replaying.set(true);
         try {
-            user.sendPacket(packet);
+            user.sendPacketSilently(packet);
         } catch (Throwable ignored) {
             // A disconnected owner must never break packet processing.
-        } finally {
-            replaying.set(false);
         }
     }
 }
