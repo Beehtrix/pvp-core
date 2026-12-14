@@ -44,7 +44,6 @@ biomes:
   # Out-of-range values: surface-y is clamped to 40..200; tier-height below 4 is clamped to 4.
   # Other invalid values fall back to that biome's default (a warning is logged), so check
   # the console if a value seems ignored.
-  # Legacy top-level desert terrain keys under "worldgen:" are still read when biomes.desert is absent.
 
 # Half-width in blocks. The generated square is rounded to chunk boundaries; outside is void.
 max-radius-blocks: 10000
