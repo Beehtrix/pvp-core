@@ -3,6 +3,8 @@ import org.pvpcore.storage.teleport.TeleportStorage;
 
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.config.Messages;
+import org.pvpcore.config.managed.ManagedConfig;
+import org.pvpcore.config.teleport.TeleportConfigCodec;
 import org.pvpcore.module.PvPCoreModule;
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -52,7 +54,6 @@ public final class TeleportModule implements PvPCoreModule {
     public void enable() {
         folder = migrateDataFolder();
         folder.mkdirs();
-        saveDefaultIfMissing("config.yml");
         saveDefaultIfMissing("rtp.yml");
 
         storage = new TeleportStorage(new File(folder, "storage.yml"), plugin.getLogger());
@@ -94,7 +95,15 @@ public final class TeleportModule implements PvPCoreModule {
     /** Called from /pvp-core reload. Re-reads config.yml, rtp.yml and messages.yml. */
     @Override
     public void reload() {
-        loadFiles();
+        ManagedConfig.Loaded<TeleportSettings> loaded = loadSettings();
+        // A corrupt config must not freeze messages or RTP settings (regression from the old loadFiles).
+        if (!loaded.keepPrevious()) {
+            settings = loaded.value();
+        } else {
+            plugin.getLogger().severe("teleportation: config could not be reloaded; keeping the previous settings.");
+        }
+        messages = Messages.load(plugin, new File(plugin.getDataFolder(), "messages.yml"),
+                "messages.yml", "teleportation");
         if (rtp != null) {
             rtp.reload();
         }
@@ -132,9 +141,16 @@ public final class TeleportModule implements PvPCoreModule {
     }
 
     private void loadFiles() {
-        File messagesFile = new File(plugin.getDataFolder(), "messages.yml");
-        settings = TeleportSettings.from(org.pvpcore.config.teleport.TeleportConfig.loadConfig(plugin, folder));
-        messages = Messages.load(plugin, messagesFile, "messages.yml", "teleportation");
+        settings = loadSettings().value();
+        messages = Messages.load(plugin, new File(plugin.getDataFolder(), "messages.yml"),
+                "messages.yml", "teleportation");
+    }
+
+    /** Loads teleport/config.yml through the managed layer and logs its warnings. */
+    private ManagedConfig.Loaded<TeleportSettings> loadSettings() {
+        ManagedConfig.Loaded<TeleportSettings> loaded = TeleportConfigCodec.MANAGED.load(plugin);
+        loaded.report(plugin.getLogger(), "teleport");
+        return loaded;
     }
 
     /** Copies the bundled default only when the server owner has not created the file. */

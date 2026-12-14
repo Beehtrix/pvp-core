@@ -85,6 +85,14 @@ Public License for more details: https://www.gnu.org/licenses/.
 - Used for: Behavioural reference for the Attribute Swapping mechanic. No PASF source
   code is copied into PvPCore; the implementation is independent.
 
+## Configurate
+
+- Author: SpongePowered
+- Source: https://github.com/SpongePowered/Configurate
+- License: Apache License 2.0
+- Used for: YAML parsing and typed node trees for the managed config layer
+  (`org.pvpcore.config.managed`). Shaded and relocated under `org.pvpcore.libs`.
+
 ## Minecraft (Mojang)
 
 - Author: Mojang Studios

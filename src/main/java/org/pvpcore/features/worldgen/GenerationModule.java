@@ -3,9 +3,9 @@ package org.pvpcore.features.worldgen;
 import org.bukkit.GameRules;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.event.HandlerList;
 import org.pvpcore.PvPCorePlugin;
+import org.pvpcore.config.managed.ManagedConfig;
 import org.pvpcore.module.PvPCoreModule;
 
 import java.lang.reflect.Method;
@@ -35,9 +35,14 @@ public final class GenerationModule implements PvPCoreModule {
         return enabled;
     }
 
-    /** Reads the {@code enabled} master switch; defaults to false when unset. */
-    public static boolean readEnabled(FileConfiguration config) {
-        return config != null && config.getBoolean("enabled", false);
+    /** Reads the {@code enabled} master switch and settings through the managed layer. */
+    private WorldGenConfigCodec.Loaded loadConfig() {
+        ManagedConfig.Loaded<WorldGenConfigCodec.Loaded> loaded = WorldGenConfigCodec.MANAGED.load(plugin);
+        loaded.report(plugin.getLogger(), "worldgen");
+        WorldGenConfigCodec.Loaded value = loaded.value();
+        settings.apply(value.snapshot());
+        enabled = value.enabled();
+        return value;
     }
 
     public GenerationModule(PvPCorePlugin plugin) {
@@ -56,9 +61,7 @@ public final class GenerationModule implements PvPCoreModule {
 
     /** Called from PvPCorePlugin#onEnable. */
     public void enable() {
-        FileConfiguration config = org.pvpcore.config.worldgen.WorldgenConfig.load(plugin);
-        settings.load(plugin, config);
-        enabled = readEnabled(config);
+        loadConfig();
         if (enabled) {
             registerListenerIfNeeded();
             applyToLoadedWorlds();
@@ -83,10 +86,16 @@ public final class GenerationModule implements PvPCoreModule {
     /** Called from /pvp-core reload. */
     @Override
     public void reload() {
-        FileConfiguration config = org.pvpcore.config.worldgen.WorldgenConfig.load(plugin);
-        settings.load(plugin, config);
+        ManagedConfig.Loaded<WorldGenConfigCodec.Loaded> loaded = WorldGenConfigCodec.MANAGED.load(plugin);
+        loaded.report(plugin.getLogger(), "worldgen");
+        if (loaded.keepPrevious()) {
+            plugin.getLogger().severe("worldgen: config could not be reloaded; keeping the previous settings.");
+            return;
+        }
+        WorldGenConfigCodec.Loaded value = loaded.value();
+        settings.apply(value.snapshot());
         boolean wasEnabled = enabled;
-        enabled = readEnabled(config);
+        enabled = value.enabled();
         if (!enabled) {
             if (listener != null) {
                 HandlerList.unregisterAll(listener);

@@ -9,18 +9,18 @@ import dev.jorel.commandapi.executors.ConsoleCommandExecutor;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.pvpcore.PvPCorePlugin;
+import org.pvpcore.config.managed.ConfigDocumentIO;
+import org.pvpcore.config.core.RootConfigCodec;
 import org.pvpcore.config.profile.ServerProfile;
+import org.pvpcore.config.teleport.TeleportConfigCodec;
 import org.pvpcore.features.combat.CombatConfig;
+import org.pvpcore.features.combat.CombatConfigCodec;
+import org.pvpcore.features.worldgen.WorldGenConfigCodec;
 import org.pvpcore.features.teleport.TeleportSettings;
 import org.pvpcore.features.teleport.rtp.RtpSettings;
 import org.pvpcore.mechanic.Mechanic;
 
-import java.io.File;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -65,51 +65,67 @@ final class ProfileFeatureCommands {
             return;
         }
         ServerProfile chosen = profile.get();
-        List<String> failures = new ArrayList<>();
+        java.nio.file.Path root = plugin.getDataFolder().toPath();
 
-        for (Map.Entry<String, Boolean> entry : chosen.mechanics().entrySet()) {
-            plugin.coreConfig().setEnabled(entry.getKey(), entry.getValue());
-        }
+        org.pvpcore.config.store.YamlTransaction tx = new org.pvpcore.config.store.YamlTransaction();
 
-        writeYaml(plugin, "kits/config.yml", "kits", yaml -> {
+        tx.editText(root.resolve(RootConfigCodec.RELATIVE_PATH), current -> RootConfigCodec.MANAGED.patchText(
+                current,
+                node -> {
+                    for (Map.Entry<String, Boolean> entry : chosen.mechanics().entrySet()) {
+                        ConfigDocumentIO.put(node, "mechanics." + entry.getKey() + ".enabled", entry.getValue());
+                    }
+                },
+                ConfigDocumentIO.readBundledText(plugin, RootConfigCodec.RELATIVE_PATH)));
+        tx.edit(root.resolve("kits/config.yml"), yaml -> {
             yaml.set("enabled", chosen.kitsEnabled());
             yaml.set("kits.load-cooldown-seconds", chosen.kitLoadCooldownSeconds());
             yaml.set("kits.load-overflow", chosen.kitOverflowDrop() ? "drop" : "destroy");
             yaml.set("regear.command-cooldown-seconds", chosen.regearCommandCooldownSeconds());
             yaml.set("regear.damage-cooldown-seconds", chosen.regearDamageCooldownSeconds());
-        }, failures);
-
-        writeYaml(plugin, "teleport/config.yml", "teleportation", yaml -> {
-            yaml.set("enabled", chosen.teleportEnabled());
-            yaml.set("respawn.respect-bed-and-anchor", chosen.respectBedAndAnchor());
-        }, failures);
-
-        writeYaml(plugin, "teleport/rtp.yml", "random teleport", yaml -> {
+        });
+        tx.editText(root.resolve(TeleportConfigCodec.RELATIVE_PATH), current -> TeleportConfigCodec.MANAGED.patchText(
+                current,
+                node -> {
+                    ConfigDocumentIO.put(node, "enabled", chosen.teleportEnabled());
+                    ConfigDocumentIO.put(node, "respawn.respect-bed-and-anchor", chosen.respectBedAndAnchor());
+                },
+                ConfigDocumentIO.readBundledText(plugin, TeleportConfigCodec.RELATIVE_PATH)));
+        tx.edit(root.resolve("teleport/rtp.yml"), yaml -> {
             yaml.set("enabled", chosen.rtpEnabled());
             yaml.set("queue.enabled", chosen.rtpqEnabled());
-        }, failures);
+        });
+        tx.editText(root.resolve(CombatConfig.RELATIVE_PATH), current -> CombatConfigCodec.MANAGED.patchText(
+                current,
+                node -> {
+                    ConfigDocumentIO.put(node, "enabled", chosen.combatEnabled());
+                    ConfigDocumentIO.put(node, "penalty.mode", chosen.penaltyMode());
+                    ConfigDocumentIO.put(node, "enforcement.action-bar", chosen.enforcementActionBar());
+                    ConfigDocumentIO.put(node, "enforcement.block-teleports", chosen.enforcementBlockTeleports());
+                    ConfigDocumentIO.put(node, "enforcement.block-kit-actions", chosen.enforcementBlockKitActions());
+                },
+                ConfigDocumentIO.readBundledText(plugin, CombatConfig.RELATIVE_PATH)));
+        tx.editText(root.resolve(WorldGenConfigCodec.RELATIVE_PATH), current -> WorldGenConfigCodec.MANAGED.patchText(
+                current,
+                node -> ConfigDocumentIO.put(node, "enabled", chosen.worldgenEnabled()),
+                ConfigDocumentIO.readBundledText(plugin, WorldGenConfigCodec.RELATIVE_PATH)));
+        tx.edit(root.resolve("practice/config.yml"), yaml -> yaml.set("enabled", chosen.practiceEnabled()));
 
-        writeYaml(plugin, CombatConfig.RELATIVE_PATH, "combat tag", yaml -> {
-            yaml.set("enabled", chosen.combatEnabled());
-            yaml.set("penalty.mode", chosen.penaltyMode());
-            yaml.set("enforcement.action-bar", chosen.enforcementActionBar());
-            yaml.set("enforcement.block-teleports", chosen.enforcementBlockTeleports());
-            yaml.set("enforcement.block-kit-actions", chosen.enforcementBlockKitActions());
-        }, failures);
-
-        writeYaml(plugin, "worldgen/config.yml", "world generation", yaml -> {
-            yaml.set("enabled", chosen.worldgenEnabled());
-        }, failures);
-
-        writeYaml(plugin, "practice/config.yml", "practice", yaml -> yaml.set(
-                "enabled", chosen.practiceEnabled()), failures);
+        try {
+            tx.commit();
+        } catch (java.io.IOException e) {
+            plugin.getLogger().severe("Profile '" + chosen.name() + "' was NOT applied: " + e.getMessage());
+            sender.sendMessage(plugin.messages().get("prefix").append(Component.text(
+                    "Profile not applied, no files were changed. See console: " + e.getMessage(),
+                    NamedTextColor.RED)));
+            return;
+        }
 
         CoreCommands.handleReload(plugin, sender);
-        Component line = Component.text("Profile '" + chosen.name().toLowerCase(Locale.ROOT) + "' applied"
-                + (failures.isEmpty() ? "." : " with failures writing: " + String.join(", ", failures) + ".")
-                + " Fine-tune anytime with /pvpcore toggle and the module config files; check /pvpcore list for mechanics that could not start.",
-                failures.isEmpty() ? NamedTextColor.GREEN : NamedTextColor.YELLOW);
-        sender.sendMessage(plugin.messages().get("prefix").append(line));
+        sender.sendMessage(plugin.messages().get("prefix").append(Component.text(
+                "Profile '" + chosen.name().toLowerCase(Locale.ROOT) + "' applied. "
+                        + "Fine-tune with /pvp-core toggle and the module config files.",
+                NamedTextColor.GREEN)));
     }
 
     private static void handleFeatures(PvPCorePlugin plugin, CommandSender sender) {
@@ -163,25 +179,4 @@ final class ProfileFeatureCommands {
                 .append(Component.text(state, NamedTextColor.WHITE)));
     }
 
-    private interface YamlEdits {
-        void apply(YamlConfiguration yaml);
-    }
-
-    private static void writeYaml(PvPCorePlugin plugin, String relativePath, String step,
-                                    YamlEdits edits, List<String> failures) {
-        File file = new File(plugin.getDataFolder(), relativePath);
-        try {
-            if (file.getParentFile() != null) {
-                file.getParentFile().mkdirs();
-            }
-            YamlConfiguration yaml = file.exists()
-                    ? YamlConfiguration.loadConfiguration(file) : new YamlConfiguration();
-            edits.apply(yaml);
-            yaml.save(file);
-        } catch (IOException | RuntimeException e) {
-            plugin.getLogger().log(java.util.logging.Level.SEVERE,
-                    "profile: could not write " + relativePath, e);
-            failures.add(step);
-        }
-    }
 }

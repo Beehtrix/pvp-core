@@ -173,7 +173,10 @@ public final class MechanicRegistry {
         }
 
         if (mechanic.isEnabled() == enable) {
-            config.setEnabled(mechanic.id(), enable);
+            if (!config.setEnabled(mechanic.id(), enable)) {
+                return new Result(Status.FAILED,
+                        "Could not save " + mechanic.displayName() + " to config.yml. See console.");
+            }
             updateStatus(mechanic, enable ? deriveStatus(mechanic) : MechanicStatus.disabledByConfig("Disabled by config"));
             return new Result(Status.UNCHANGED,
                     mechanic.displayName() + " is already " + (enable ? "ON" : "OFF") + ".");
@@ -208,7 +211,13 @@ public final class MechanicRegistry {
             updateStatus(mechanic, MechanicStatus.disabledByConfig("Disabled by config"));
         }
 
-        config.setEnabled(mechanic.id(), enable);
+        boolean saved = config.setEnabled(mechanic.id(), enable);
+        if (!saved) {
+            return new Result(Status.FAILED,
+                    mechanic.displayName() + " is now " + (enable ? "ON" : "OFF")
+                            + " for this session, but the change could not be saved to config.yml. "
+                            + "It will revert on restart. See console.");
+        }
         return new Result(Status.APPLIED,
                 mechanic.displayName() + " is now " + (enable ? "ON" : "OFF") + ".");
     }

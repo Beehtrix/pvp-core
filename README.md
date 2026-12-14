@@ -70,7 +70,7 @@ On first run the plugin generates its config files in `plugins/pvp-core/`:
 | `rtp-gui.yml` | RTP management GUI |
 | `worldgen/config.yml` | World generation profile |
 
-Configs are kept in sync with bundled defaults on enable; `/pvp-core reload` re-reads them. A legacy `plugins/PvPCore` folder is migrated to `plugins/pvp-core` on startup when the new folder does not exist.
+Managed config files (root `config.yml`, `combat/config.yml`, `teleport/config.yml`, `worldgen/config.yml`) are written comment-preservingly and atomically, keep a timestamped `.bak-*` backup of the previous version, and migrate older schemas automatically (`config-version`). The remaining files are kept in sync with bundled defaults on enable; `/pvpcore reload` re-reads them. A legacy `plugins/PvPCore` folder is migrated to `plugins/pvp-core` on startup when the new folder does not exist.
 
 ## Commands & Permissions
 

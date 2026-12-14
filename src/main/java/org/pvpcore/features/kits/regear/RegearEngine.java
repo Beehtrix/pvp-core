@@ -8,6 +8,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.BundleMeta;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.pvpcore.config.core.CoreConfig;
 import org.pvpcore.features.kits.KitContents;
 import org.pvpcore.util.kits.Lang;
 
@@ -184,7 +185,7 @@ public final class RegearEngine {
 
     private static boolean debugEnabled() {
         org.bukkit.plugin.Plugin plugin = org.bukkit.Bukkit.getPluginManager().getPlugin("pvp-core");
-        return plugin != null && plugin.getConfig().getBoolean("debug", false);
+        return plugin instanceof org.bukkit.plugin.java.JavaPlugin javaPlugin && CoreConfig.isDebug(javaPlugin);
     }
 
     private static int count(boolean[] flags) {

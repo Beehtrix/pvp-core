@@ -2,6 +2,8 @@ package org.pvpcore.features.worldgen;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import org.pvpcore.config.managed.ConfigDiagnostics;
+import org.pvpcore.config.managed.ConfigDocumentIO;
 
 import java.util.List;
 import java.util.Set;
@@ -40,6 +42,16 @@ class WorldGenSettingsSnapshotTest {
         return cfg;
     }
 
+    /** Publishes one decoded generation, the same path the module uses on reload. */
+    private static void load(WorldGenSettings settings, YamlConfiguration cfg) {
+        try {
+            settings.apply(new WorldGenConfigCodec().decode(
+                    ConfigDocumentIO.parseText(cfg.saveToString()), new ConfigDiagnostics()).snapshot());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     private static boolean coherent(WorldGenSettings.Snapshot snapshot) {
         int radius = snapshot.maxRadiusBlocks();
         int border = snapshot.worldBorderDiameter();
@@ -54,7 +66,7 @@ class WorldGenSettingsSnapshotTest {
         WorldGenSettings settings = new WorldGenSettings();
         YamlConfiguration configA = config(100, 200, List.of("arena-a"));
         YamlConfiguration configB = config(200, 400, List.of("arena-b"));
-        settings.load(LOG, configA);
+        load(settings, configA);
 
         final int iterations = 3000;
         CountDownLatch start = new CountDownLatch(1);
@@ -65,7 +77,7 @@ class WorldGenSettingsSnapshotTest {
             try {
                 start.await();
                 for (int i = 0; i < iterations; i++) {
-                    settings.load(LOG, (i & 1) == 0 ? configB : configA);
+                    load(settings, (i & 1) == 0 ? configB : configA);
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -109,10 +121,10 @@ class WorldGenSettingsSnapshotTest {
     @Test
     void capturedSnapshotIsUnchangedByLaterReload() {
         WorldGenSettings settings = new WorldGenSettings();
-        settings.load(LOG, config(100, 200, List.of("alpha")));
+        load(settings, config(100, 200, List.of("alpha")));
         WorldGenSettings.Snapshot captured = settings.snapshot();
 
-        settings.load(LOG, config(300, 600, List.of("beta")));
+        load(settings, config(300, 600, List.of("beta")));
 
         assertEquals(100, captured.maxRadiusBlocks());
         assertEquals(200, captured.worldBorderDiameter());
@@ -131,7 +143,7 @@ class WorldGenSettingsSnapshotTest {
         cfg.set("biomes.plains.surface-y", 90);
 
         WorldGenSettings settings = new WorldGenSettings();
-        settings.load(LOG, cfg);
+        load(settings, cfg);
 
         WorldGenSettings.Snapshot snapshot = settings.snapshot();
         assertEquals(Set.of("arena-x", "arena-y"), snapshot.expectedWorlds());
@@ -145,12 +157,12 @@ class WorldGenSettingsSnapshotTest {
     void radiusFloorIsSixteenAndNoBorderCrossCheck() {
         WorldGenSettings settings = new WorldGenSettings();
 
-        settings.load(LOG, config(4, 20, List.of()));
+        load(settings, config(4, 20, List.of()));
         assertEquals(16, settings.snapshot().maxRadiusBlocks(),
                 "master floors max-radius-blocks at one chunk (16)");
 
         // A border smaller than 2*radius must NOT clamp the radius (PR #32-only behaviour).
-        settings.load(LOG, config(500, 24, List.of()));
+        load(settings, config(500, 24, List.of()));
         assertEquals(500, settings.snapshot().maxRadiusBlocks());
         assertEquals(24, settings.snapshot().worldBorderDiameter());
 
@@ -164,14 +176,14 @@ class WorldGenSettingsSnapshotTest {
     @Test
     void convenienceAccessorsReadTheCurrentSnapshot() {
         WorldGenSettings settings = new WorldGenSettings();
-        settings.load(LOG, config(100, 200, List.of()));
+        load(settings, config(100, 200, List.of()));
 
         assertEquals(100, settings.maxRadiusBlocks());
         assertEquals(200, settings.worldBorderDiameter());
         assertFalse(settings.allowMobSpawning());
         assertEquals(6000L, settings.dayTime());
 
-        settings.load(LOG, config(250, 500, List.of()));
+        load(settings, config(250, 500, List.of()));
         WorldGenSettings.Snapshot current = settings.snapshot();
 
         assertEquals(250, settings.maxRadiusBlocks());
