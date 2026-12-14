@@ -169,10 +169,9 @@ public final class NoSpreadMechanic implements Mechanic {
             whitelist = false;
         }
 
+        // An empty list keeps its documented meaning: every projectile in blacklist
+        // mode, none in whitelist mode. Never inject implicit defaults here.
         List<String> names = plugin.getConfig().getStringList(ENTITIES_KEY);
-        if (names.isEmpty()) {
-            names = List.of("ARROW", "SPECTRAL_ARROW");
-        }
         EnumSet<EntityType> types = EnumSet.noneOf(EntityType.class);
         for (String raw : names) {
             String name = raw == null ? "" : raw.trim();

@@ -145,9 +145,20 @@ public final class AttributeSwapMechanic implements Mechanic {
                     // Fall through to the last binding and report if the write fails.
                 }
             }
-            if (paperBinding != null && writeSetting(paperBinding, originalEquipmentValue)) {
+            // Only restore when the live value is still the one we wrote (false). After a
+            // /paper reload an admin may have set it back to true: never clobber that.
+            boolean liveIsOurs = false;
+            try {
+                liveIsOurs = paperBinding != null && !paperBinding.read();
+            } catch (Throwable ignored) {
+                // Fall through to the last binding and report if the write fails.
+            }
+            if (liveIsOurs && writeSetting(paperBinding, originalEquipmentValue)) {
                 plugin.getLogger().info("Attribute swapping disabled: restored Paper's " + PAPER_SETTING
                         + " to " + originalEquipmentValue + ".");
+            } else if (!liveIsOurs) {
+                plugin.getLogger().info("Attribute swapping disabled: Paper's " + PAPER_SETTING
+                        + " was changed externally; leaving it as is.");
             } else {
                 plugin.getLogger().warning("Attribute swapping disabled, but Paper's " + PAPER_SETTING
                         + " could not be restored to " + originalEquipmentValue + ".");
@@ -184,7 +195,7 @@ public final class AttributeSwapMechanic implements Mechanic {
         // A reload replaces the configuration object, so the value we read is the one from
         // paper-global.yml and must become the new "original". Without a reload the live
         // value is our own write and must not overwrite it.
-        if (paperBinding == null || live.holder() != paperBinding.holder() || liveValue) {
+        if (paperBinding == null || live.holder() != paperBinding.holder()) {
             originalEquipmentValue = liveValue;
         }
 

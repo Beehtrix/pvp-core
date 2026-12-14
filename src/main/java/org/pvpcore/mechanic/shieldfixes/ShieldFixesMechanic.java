@@ -207,6 +207,16 @@ public final class ShieldFixesMechanic implements Mechanic, Listener {
         if (!(event.getEntity() instanceof Player victim) || !victim.isBlocking()) {
             return;
         }
+        // Vanilla returns before any sound when the hit lands inside the damage-cooldown
+        // window (LivingEntity.java:1231-1234); there is no block sound to replace then.
+        if (victim.getNoDamageTicks() > 10) {
+            return;
+        }
+        // Only a fully blocked hit has no hurt sound to remove: vanilla plays the hurt
+        // sound whenever any damage remains (LivingEntity.java:1276-1278).
+        if (event.getFinalDamage() > 0.0D) {
+            return;
+        }
         double blocking;
         try {
             blocking = event.getDamage(EntityDamageEvent.DamageModifier.BLOCKING);

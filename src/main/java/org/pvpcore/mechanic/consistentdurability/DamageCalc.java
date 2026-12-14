@@ -14,14 +14,35 @@ final class DamageCalc {
     private DamageCalc() {
     }
 
-    /** Chance a tool-like item takes damage, as a fraction. */
-    static double calculateToolDamage(double originalDamage, int unbreakingLevel) {
-        return originalDamage * (1.0d / (unbreakingLevel + 1));
+    /**
+     * Chance that one durability-damaging hit actually damages the item.
+     *
+     * <p>Unbreaking is a {@code RemoveBinomial} roll (26.4 {@code Enchantments.java:809-818}):
+     * tools keep damage with probability {@code 1/(level+1)}, armour with
+     * {@code 0.6 + 0.4/(level+1)}. Shields and elytra use the tool formula.</p>
+     */
+    static double damageChance(int unbreakingLevel, boolean armorLike) {
+        return armorLike
+                ? 0.6d + 0.4d / (unbreakingLevel + 1)
+                : 1.0d / (unbreakingLevel + 1);
     }
 
-    /** Chance an armour item takes damage, as a fraction. */
-    static double calculateArmorDamage(double originalDamage, int unbreakingLevel) {
-        return originalDamage * (0.6d + 0.4d / (unbreakingLevel + 1));
+    /**
+     * Expected damage of an event Paper only fires when Unbreaking let damage through:
+     * {@code E[n - drop | drop < n] = n(1-p) / (1-p^n)}, with {@code drop ~ Binomial(n, p)}.
+     *
+     * <p>Using the unconditional average {@code n(1-p)} instead would apply Unbreaking a
+     * second time and skew durability downwards. For the usual {@code n = 1} the result is
+     * exactly 1, so ordinary hits are left untouched.</p>
+     */
+    static double conditionalAverage(double originalDamage, double damageChance) {
+        if (originalDamage <= 0.0) {
+            return 0.0;
+        }
+        double eventChance = 1.0 - Math.pow(damageChance, originalDamage);
+        return eventChance <= 0.0
+                ? originalDamage
+                : originalDamage * (1.0 - damageChance) / eventChance;
     }
 
     /**

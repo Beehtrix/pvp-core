@@ -149,7 +149,10 @@ public final class ClumpsMechanic implements Mechanic, Listener {
             return;
         }
 
-        int amount = orb.getExperience();
+        // ExperienceOrb#getExperience is the value per orb; count is the stack size, so
+        // the XP actually represented is value * count (Paper keeps them separate).
+        long represented = (long) orb.getExperience() * Math.max(1, orb.getCount());
+        int amount = (int) Math.min(Integer.MAX_VALUE, represented);
         if (amount <= 0) {
             return;
         }
@@ -177,6 +180,9 @@ public final class ClumpsMechanic implements Mechanic, Listener {
                     debug(() -> "Instantly collected " + amount + " XP for " + target.getName());
                 } catch (Throwable t) {
                     plugin.getLogger().warning("Clumps could not give " + amount + " XP to " + target.getName() + ": " + t);
+                    // The spawn was cancelled, so put the XP back instead of losing it.
+                    orb.getWorld().spawn(orb.getLocation(), ExperienceOrb.class,
+                            replacement -> replacement.setExperience(amount));
                 }
                 return;
             }
@@ -199,18 +205,27 @@ public final class ClumpsMechanic implements Mechanic, Listener {
         }
 
         if (nearest != null) {
-            int existingXp = nearest.getExperience();
-            int total = existingXp + amount;
+            long existingXp = (long) nearest.getExperience() * Math.max(1, nearest.getCount());
+            long total = existingXp + represented;
 
             if (total <= MAX_ORB_XP) {
-                // Standard merge: add to existing, cancel new spawn
-                nearest.setExperience(total);
+                // Standard merge: collapse to one value (count 1), cancel new spawn
+                nearest.setExperience((int) total);
+                nearest.setCount(1);
                 event.setCancelled(true);
                 debug(() -> "Instantly merged " + amount + " XP into orb (now " + total + ")");
             } else {
                 // Overflow: fill the existing orb, let the new orb spawn with the remainder
                 nearest.setExperience(MAX_ORB_XP);
-                orb.setExperience(total - MAX_ORB_XP);
+                nearest.setCount(1);
+                long remainder = total - MAX_ORB_XP;
+                int kept = (int) Math.min(MAX_ORB_XP, remainder);
+                orb.setExperience(kept);
+                orb.setCount(1);
+                if (remainder > kept) {
+                    plugin.getLogger().warning("Clumps discarded " + (remainder - kept)
+                            + " XP over the per-orb cap while merging.");
+                }
                 // We DO NOT cancel the event; the new orb spawns with the leftover XP
                 debug(() -> "Instantly merged into max capacity. Existing orb capped at " + MAX_ORB_XP
                         + ", new orb spawned with " + orb.getExperience() + " XP.");

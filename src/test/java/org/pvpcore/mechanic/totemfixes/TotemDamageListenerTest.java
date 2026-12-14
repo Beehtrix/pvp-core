@@ -22,6 +22,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Regression for COMBAT2-14: overflow and failed replays must not bypass the grace window. */
@@ -118,6 +119,33 @@ class TotemDamageListenerTest {
                 "every replay attempt fails on its only hit, so no more than three attempts may run");
         server.getScheduler().performTicks(20);
         assertEquals(3, player.damageCalls, "a hit dropped after the cap must not be retried again");
+    }
+
+    @Test
+    void lethalityComparesFinalDamageAgainstHealthOnly() {
+        // getFinalDamage() already has absorption consumed from it: health - finalDamage.
+        assertTrue(TotemDamageListener.isLethal(1.0, 2.0), "1 health vs 2 final damage is lethal");
+        assertTrue(TotemDamageListener.isLethal(20.0, 20.0), "exactly lethal at zero health");
+        assertFalse(TotemDamageListener.isLethal(1.0, 0.5), "1 health survives half a heart");
+        assertFalse(TotemDamageListener.isLethal(20.0, 19.0), "1 health left is not lethal");
+        assertFalse(TotemDamageListener.isLethal(20.0, 0.0), "no damage is never lethal");
+    }
+
+    @Test
+    void absorptionDoesNotMakeLethalHitNonLethal() {
+        // getFinalDamage() (2.0) already accounts for absorption, so health 1 minus 2 is
+        // lethal even though absorption would cover it in a naive health+absorption check.
+        player.setAbsorptionAmount(4.0);
+        tracker.packetReceived(player.getUniqueId(), TotemSwapTracker.Action.HOTBAR_CHANGE);
+        DamageSource source = DamageSource.builder(DamageType.GENERIC).build();
+
+        EntityDamageEvent event = new EntityDamageEvent(player,
+                EntityDamageEvent.DamageCause.CUSTOM, source, 2.0);
+        Bukkit.getPluginManager().callEvent(event);
+
+        assertTrue(event.isCancelled(), "hit lethal after absorption must be deferred for the pending packet");
+        server.getScheduler().performTicks(8);
+        assertEquals(1, player.damageCalls, "deferred hit must be replayed once");
     }
 
     /** MockBukkit's damage() is unimplemented, so the third call stands in for a mid-replay failure. */

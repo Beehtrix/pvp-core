@@ -27,6 +27,9 @@ final class ShieldSyncState {
     /** Compensation already subtracted from the current shield use, in ticks. */
     volatile int activeUseCompensation;
 
+    /** Remaining use time before the compensation was applied, for an exact restore. */
+    volatile int activeUseOriginalRemaining = -1;
+
     /** True when this shield use has already been adjusted. */
     volatile boolean activeUseAdjusted;
 

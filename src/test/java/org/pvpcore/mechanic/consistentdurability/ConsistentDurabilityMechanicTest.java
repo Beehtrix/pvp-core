@@ -19,6 +19,7 @@ import org.mockbukkit.mockbukkit.plugin.PluginMock;
 
 import java.lang.reflect.Field;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class ConsistentDurabilityMechanicTest {
@@ -34,6 +35,17 @@ class ConsistentDurabilityMechanicTest {
     @AfterEach
     void tearDown() {
         MockBukkit.unmock();
+    }
+
+    @Test
+    void conditionalAveragePreservesVanillaExpectation() {
+        // The event only fires when Unbreaking let damage through, so n = 1 is exact.
+        assertEquals(1.0, DamageCalc.conditionalAverage(1, 0.3), 1.0E-9);
+        assertEquals(1.0, DamageCalc.conditionalAverage(1, 0.75), 1.0E-9);
+        // n = 2, p = 0.25: 2 * 0.75 / (1 - 0.25^2) = 1.6, not the biased 1.5.
+        assertEquals(1.6, DamageCalc.conditionalAverage(2, 0.25), 1.0E-9);
+        // No Unbreaking: every event carries its full damage.
+        assertEquals(2.0, DamageCalc.conditionalAverage(2, 0.0), 1.0E-9);
     }
 
     /** Regression for COMBAT2-13: a late cancellation must not leave a phantom durability counter. */

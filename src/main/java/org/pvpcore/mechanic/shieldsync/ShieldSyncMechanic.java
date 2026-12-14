@@ -309,6 +309,7 @@ public final class ShieldSyncMechanic implements Mechanic, Listener {
         if (state != null) {
             state.activeUseAdjusted = false;
             state.activeUseCompensation = 0;
+            state.activeUseOriginalRemaining = -1;
         }
     }
 
@@ -318,6 +319,11 @@ public final class ShieldSyncMechanic implements Mechanic, Listener {
             try {
                 precise = ShieldSyncPackets.start(plugin, this);
                 if (precise) {
+                    // enable() ran while precise was still false, so players already
+                    // online were never registered for probes; do it now.
+                    for (Player online : plugin.getServer().getOnlinePlayers()) {
+                        track(online);
+                    }
                     plugin.getLogger().info("Shield Sync: PacketEvents probes activated after server load.");
                 }
             } catch (Throwable t) {
@@ -427,6 +433,7 @@ public final class ShieldSyncMechanic implements Mechanic, Listener {
         try {
             player.setActiveItemRemainingTime(adjusted);
             scheduledState.activeUseCompensation = compensation;
+            scheduledState.activeUseOriginalRemaining = remaining;
             scheduledState.activeUseAdjusted = true;
             if (debug) {
                 debug(player.getName() + " ping=" + pingMs
@@ -486,7 +493,9 @@ public final class ShieldSyncMechanic implements Mechanic, Listener {
         double effective = USE_HALF_RTT
                 ? Math.max(0L, pingMs) / 2.0
                 : Math.max(0L, pingMs);
-        long ticks = Math.round(effective / 50.0);
+        // Floor, not round: rounding up can exceed the real one-way latency (and the
+        // Javadoc's calibration: 100 ms RTT -> 0 ticks, 150 ms -> 1 tick).
+        long ticks = (long) Math.floor(effective / 50.0);
         return (int) Math.min(MAX_COMPENSATION_TICKS, ticks);
     }
 
@@ -497,8 +506,10 @@ public final class ShieldSyncMechanic implements Mechanic, Listener {
     private boolean restoreActiveUse(Player player, ShieldSyncState state) {
         int compensation = state.activeUseCompensation;
         boolean adjusted = state.activeUseAdjusted;
+        int originalRemaining = state.activeUseOriginalRemaining;
         state.activeUseAdjusted = false;
         state.activeUseCompensation = 0;
+        state.activeUseOriginalRemaining = -1;
 
         if (!adjusted || compensation <= 0 || player == null || !player.isOnline()
                 || !player.hasActiveItem()) {
@@ -515,7 +526,12 @@ public final class ShieldSyncMechanic implements Mechanic, Listener {
             if (remaining < 0) {
                 return false;
             }
-            player.setActiveItemRemainingTime(remaining + compensation);
+            // Restore the exact pre-adjustment value when known: adding the
+            // compensation back can exceed the item's full use duration.
+            int restored = originalRemaining >= remaining
+                    ? originalRemaining
+                    : remaining + compensation;
+            player.setActiveItemRemainingTime(restored);
             if (debug) {
                 debug("Restored " + compensation + " tick(s) for "
                         + player.getName() + "'s active shield use.");

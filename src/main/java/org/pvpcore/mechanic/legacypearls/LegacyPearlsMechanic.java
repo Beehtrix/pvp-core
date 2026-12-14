@@ -227,6 +227,11 @@ public final class LegacyPearlsMechanic implements Mechanic, Listener {
         if (!active || event.getCause() != PlayerTeleportEvent.TeleportCause.ENDER_PEARL) {
             return;
         }
+        // Since 26.2 the server keeps the player's momentum itself; rewriting the
+        // packet or cancelling velocity packets there would only fight vanilla.
+        if (!VersionSupport.isAtLeast("26.2")) {
+            return;
+        }
 
         Player player = event.getPlayer();
         Vector velocity = player.getVelocity();
@@ -246,6 +251,10 @@ public final class LegacyPearlsMechanic implements Mechanic, Listener {
             // packet leaves the server. One entry per player, overwritten on a spree of
             // pearls and cleared on quit, so this cannot grow.
             pending.put(player.getUniqueId(), momentum);
+            // The client keeps the momentum through the rewritten packet, but the
+            // server-side velocity is reset by the teleport. Restore it on the next
+            // tick so server physics and plugins reading getVelocity() agree.
+            restoreServerVelocityNextTick(player, momentum);
             if (debug) {
                 debug(player.getName() + " pearl momentum "
                         + String.format("%.4f/%.4f/%.4f", momentum.x(), momentum.y(), momentum.z())
@@ -256,12 +265,17 @@ public final class LegacyPearlsMechanic implements Mechanic, Listener {
 
         // Degraded path: no PacketEvents. Paper applies the teleport after this event, so
         // the restore has to wait for the next tick.
+        restoreServerVelocityNextTick(player, momentum);
+    }
+
+    /** Paper applies the teleport after this event, so the server velocity is restored next tick. */
+    private void restoreServerVelocityNextTick(Player player, Momentum momentum) {
         try {
             Bukkit.getScheduler().runTask(plugin, () -> {
                 if (active && player.isOnline()) {
                     player.setVelocity(new Vector(momentum.x(), momentum.y(), momentum.z()));
                     if (debug) {
-                        debug(player.getName() + " pearl momentum restored one tick late.");
+                        debug(player.getName() + " pearl momentum restored server-side one tick late.");
                     }
                 }
             });

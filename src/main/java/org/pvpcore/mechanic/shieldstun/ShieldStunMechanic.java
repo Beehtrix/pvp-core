@@ -16,7 +16,11 @@ import org.pvpcore.util.PaperSetting;
  * setting at runtime.</p>
  *
  * <p>This is not the vanilla axe shield disable: an axe still disables shields for five
- * seconds. The mechanic only removes the blocked hit's invulnerability tick.</p>
+ * seconds. The mechanic removes the blocked hit's damage-cooldown tick by flipping
+ * Paper's {@code skipVanillaDamageTickWhenShieldBlocked}. Note that what Paper
+ * actually skips is not only the invulnerability timer: anything the early return
+ * from {@code hurt} would have done for a blocked hit (partial-block knockback,
+ * hurt reactions) is skipped too, so the scope is exactly what that Paper flag does.</p>
  *
  * <p><strong>Paper issue #11761.</strong> When the setting is on, Paper's
  * {@code LivingEntity#hurt} returns early and never sends the shield-block sound. The
@@ -144,16 +148,26 @@ public final class ShieldStunMechanic implements Mechanic {
                         + " could not be resolved; the setting may still be on.");
             } else {
                 PaperSetting.Binding live = null;
+                Boolean liveValue = null;
                 try {
                     live = paperSetting.binding();
+                    if (live != null) {
+                        liveValue = live.read();
+                    }
                 } catch (Throwable t) {
                     plugin.getLogger().warning("Shield stunning disabled, but Paper's " + PAPER_SETTING
                             + " could not be read: " + t);
                 }
 
-                if (live == null) {
+                if (live == null || liveValue == null) {
                     plugin.getLogger().warning("Shield stunning disabled, but Paper's global configuration is not available; "
                             + PAPER_SETTING + " may still be on.");
+                } else if (liveValue == originalValue) {
+                    // Nothing to restore.
+                } else if (!liveValue) {
+                    // Changed externally (e.g. /paper reload): do not clobber it.
+                    plugin.getLogger().info("Shield stunning disabled: Paper's " + PAPER_SETTING
+                            + " was changed externally; leaving it as is.");
                 } else if (writeSetting(live, originalValue)) {
                     plugin.getLogger().info("Shield stunning disabled: restored Paper's " + PAPER_SETTING
                             + " to " + originalValue + ".");
