@@ -7,6 +7,26 @@ This file tracks notable changes to **pvp-core** (formerly PvPCore). This projec
 ### Added
 
 - Standardized GitHub workflows, templates, and community health files; this changelog was renamed from `CHANGELOGS.md` to `CHANGELOG.md`.
+- Managed config layer for the root `config.yml` and the `combat`, `teleport` and `worldgen` files: strict parsing (Configurate, shaded and relocated), comment-preserving line-level writes, atomic replacement with timestamped backups, and versioned migrations (`config-version`).
+- `worldgen/config.yml` version 2 migration: legacy top-level desert terrain keys move under `biomes.desert`; day-cycle aliases map to `allow-day-cycle`/`day-time` (`disable-*` inverted, canonical keys win) with a warning.
+
+### Changed
+
+- Combat logout penalty default is now `drop` (was `none`); a missing `penalty.mode` is written into the file as `drop`.
+- The worldgen legacy desert fallback was removed; the migration owns those keys now.
+- `/pvpcore profile` applies every file in one all-or-nothing transaction, and keeps comments in the root, combat, teleport and worldgen files.
+- Kit slot limit and the item-filter whitelist are no longer static state; a reload or a second filter no longer clears the kit-room whitelist for other users.
+
+### Fixed
+
+- Knockback Sync's stored-toggle fallback reads the mechanic's registry default instead of a hardcoded `false`.
+- A failed config write is now reported instead of silently losing the change; a mechanic toggle that cannot be saved says it will revert on restart.
+
+### Upgrade notes
+
+- Existing `worldgen/config.yml` files migrate automatically on first start; check the log for moved keys.
+- Servers that never set `penalty.mode` now get `drop`; set `penalty.mode: none` to keep the old behaviour.
+- Managed files may rewrite numbers canonically (`10.0` → `10`) on lines that change, and accumulate `.bak-*` backups until pruning ships.
 
 ## 2026-12-10 (server profiles + production hardening)
 

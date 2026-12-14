@@ -47,6 +47,14 @@ Defaults in one source, validation tests, build guard. Items:
 
 - B12 (toggle-surface unification) as its own batch.
 
+## 3e-1 Gate 0 findings (open, before the 3e-1 spec)
+
+- Managed `kits/config.yml` starts at version 3 (template and `ConfigMigrator.CURRENT_VERSION` agree).
+- The v1-only move of messages to `messages.yml` cannot be a `ConfigMigration.Step` (a step only sees the kits node). It must stay a separate pre-step if it is kept.
+- `legacyStorageType` is version-dependent (`postgres` maps to `sqlite` for v1 but `postgresql` for v2+), so the 1->2 / 2->3 split needs an explicit design; the old upgrade is one version-agnostic function.
+- Validators: `ItemFilterRules`, `LocationRules` and `RekitKitResolver` throw; `CustomizeRules` only warns. Today `KitsConfigLoader` catches everything and makes kits unavailable, which the managed path must preserve.
+- `CommentPreservingWriter` accepts the real kits template (no-op and one-key edits), including `{}` maps and dynamic keys; inline `{}` parents are expanded to block form on first add.
+
 ## Gate 5 queue
 
 Run in one server session when the server is free:
