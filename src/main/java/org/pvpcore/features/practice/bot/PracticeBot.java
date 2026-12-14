@@ -44,6 +44,8 @@ public final class PracticeBot {
     private long nextRegenTick;
     private long lastDamageMs;
     private long lastRegearMs;
+    private long refillGeneration;
+    private long shieldRaisedTick;
     private boolean shieldRaised;
 
     public PracticeBot(UUID uuid, int entityId, UUID entityUuid, Mannequin mannequin,
@@ -94,6 +96,7 @@ public final class PracticeBot {
 
     /** Splits a 41-slot kit template into the reserve plus mannequin equipment. */
     public void applyKit(ItemStack[] template41) {
+        refillGeneration++;
         reserve = BotInventoryMapping.reserveOf(template41);
         if (mannequin != null) {
             BotInventoryMapping.applyToEquipment(mannequin.getEquipment(), template41);
@@ -185,9 +188,10 @@ public final class PracticeBot {
             return;
         }
         int delay = (int) BotDecisions.totemRefillDelayTicks(settings.getPingMs());
+        long capturedGeneration = refillGeneration;
         Plugin owner = plugin;
         if (owner != null) {
-            Bukkit.getScheduler().runTaskLater(owner, () -> refillTotem(hand), delay);
+            Bukkit.getScheduler().runTaskLater(owner, () -> refillTotem(hand, capturedGeneration), delay);
         }
     }
 
@@ -195,12 +199,17 @@ public final class PracticeBot {
      * Pulls one totem from the reserve into the popped hand. Vanilla already
      * consumed the popped totem from equipment, so this is the single decrement.
      */
-    private boolean refillTotem(EquipmentSlot hand) {
+    private boolean refillTotem(EquipmentSlot hand, long capturedGeneration) {
         if (mannequin == null || !mannequin.isValid() || hand == null) {
             return false;
         }
         var equipment = mannequin.getEquipment();
         if (equipment == null) {
+            return false;
+        }
+        ItemStack held = equipment.getItem(hand);
+        boolean handHasTotem = held != null && held.getType() == Material.TOTEM_OF_UNDYING;
+        if (!BotDecisions.shouldRefillTotem(capturedGeneration, refillGeneration, handHasTotem)) {
             return false;
         }
         if (BotDecisions.takeTotemFromReserve(reserve) == BotDecisions.NO_TOTEM) {
@@ -216,18 +225,19 @@ public final class PracticeBot {
      * nudge in {@link #tick()} keeps blocking engaged instead.
      */
     private void setShieldRaised(boolean desired) {
-        if (desired == shieldRaised) {
+        if (desired == shieldRaised || bridge == null) {
             return;
         }
         shieldRaised = desired;
-        if (bridge != null) {
-            bridge.setUsingShield(this, desired);
+        if (desired) {
+            shieldRaisedTick = Bukkit.getCurrentTick();
         }
+        bridge.setUsingShield(this, desired);
     }
 
-    /** Tracked raise state; {@code isBlocking()} does not exist at the 1.21.11 floor. */
+    /** Tracked raise state once the vanilla block delay elapses; {@code isBlocking()} does not exist at the 1.21.11 floor. */
     public boolean isBlockingTracked() {
-        return shieldRaised;
+        return shieldRaised && Bukkit.getCurrentTick() - shieldRaisedTick >= SHIELD_BLOCK_DELAY_TICKS;
     }
 
     /**

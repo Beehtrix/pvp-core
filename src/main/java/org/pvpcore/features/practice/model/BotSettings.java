@@ -11,7 +11,7 @@ public final class BotSettings {
     public static final int OFFHAND_SLOT = 40;
     public static final int KIT_SLOTS = 41;
 
-    private int pingMs;
+    private volatile int pingMs;
     private boolean autoTotem;
     private boolean autoShield;
     private double shieldCooldownSeconds;

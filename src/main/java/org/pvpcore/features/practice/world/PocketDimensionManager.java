@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Owns the single shared practice void world and its slots. One flat platform
@@ -144,9 +145,11 @@ public final class PocketDimensionManager {
         session.clearRecordedBlocks();
         Location center = session.arenaCenter();
         if (center != null) {
+            UUID botEntityUuid = session.bot() == null ? null : session.bot().entityUuid();
             int radius = config.arenaBuildRadius();
             for (Entity entity : world.getNearbyEntities(center, radius, radius, radius)) {
-                if (!(entity instanceof Player)) {
+                if (!(entity instanceof Player)
+                        && (botEntityUuid == null || !botEntityUuid.equals(entity.getUniqueId()))) {
                     entity.remove();
                 }
             }
@@ -185,7 +188,9 @@ public final class PocketDimensionManager {
 
     public void shutdown() {
         if (world != null) {
-            Bukkit.unloadWorld(world, false);
+            if (!Bukkit.unloadWorld(world, false)) {
+                plugin.getLogger().warning("practice: could not unload world " + config.worldName());
+            }
             world = null;
         }
     }

@@ -84,9 +84,18 @@ public final class BotDecisions {
         }
         return switch (mode) {
             case ON_DEATH -> false; // the death path owns it
-            case IDLE_3S -> msSinceDamage >= 60_000;
+            case IDLE_3S -> msSinceDamage >= 3_000;
             case THRESHOLD -> health < threshold;
             case OFF -> false;
         };
+    }
+
+    /**
+     * True iff a delayed totem refill may run: no kit was applied since the pop
+     * (generation unchanged) and the target hand does not already hold a totem.
+     */
+    public static boolean shouldRefillTotem(long capturedGeneration, long currentGeneration,
+                                            boolean handHasTotem) {
+        return capturedGeneration == currentGeneration && !handHasTotem;
     }
 }
