@@ -6,7 +6,7 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.block.Block;
-import org.bukkit.block.data.BlockData;
+import org.bukkit.block.BlockState;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -17,7 +17,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Owns the single shared practice void world and its slots. One flat platform
@@ -28,7 +31,10 @@ public final class PocketDimensionManager {
 
     private final Plugin plugin;
     private final PracticeConfig config;
+    static final String MARKER = ".pvpcore-practice";
+
     private final ArenaSlotPool slots = new ArenaSlotPool();
+    private final Map<Integer, Map<Long, BlockState>> platformOriginals = new ConcurrentHashMap<>();
     private World world;
 
     public PocketDimensionManager(Plugin plugin, PracticeConfig config) {
@@ -43,19 +49,32 @@ public final class PocketDimensionManager {
     /** Creates or adopts the practice world. Returns false (fail closed) on failure. */
     public boolean initializeWorld() {
         try {
-            world = Bukkit.getWorld(config.worldName());
-            if (world == null) {
+            Path folder = worldFolder();
+            boolean loaded = Bukkit.getWorld(config.worldName()) != null;
+            boolean folderExists = Files.exists(folder);
+            boolean marked = Files.exists(folder.resolve(MARKER));
+            if (loaded) {
+                // Adopt: a world we did not create is never marked, so it is never deletion-eligible.
+                world = Bukkit.getWorld(config.worldName());
+                if (!marked) {
+                    plugin.getLogger().warning("practice: adopting already-loaded world "
+                            + config.worldName() + " without marker (legacy world)");
+                }
+            } else if (folderExists && marked) {
+                // Ephemeral path: only a marked (plugin-owned) folder is ever deleted.
                 deleteWorldFolder();
-                world = new WorldCreator(config.worldName())
-                        .generator(new org.bukkit.generator.ChunkGenerator() {
-                            @Override
-                            public org.bukkit.generator.ChunkGenerator.ChunkData generateChunkData(
-                                    World world, java.util.Random random, int chunkX, int chunkZ,
-                                    org.bukkit.generator.ChunkGenerator.BiomeGrid biome) {
-                                return createChunkData(world);
-                            }
-                        })
-                        .createWorld();
+                world = createWorld();
+                writeMarker(folder); // recreated by us, so keep it ephemeral next startup too
+            } else {
+                if (folderExists) {
+                    // Adopt pre-existing unmarked folder: warn, and do NOT mark it (never delete it).
+                    plugin.getLogger().warning("practice: adopting unmarked world folder "
+                            + config.worldName() + " without deleting it");
+                }
+                world = createWorld();
+                if (!folderExists) {
+                    writeMarker(folder); // created by us: mark it as plugin-owned
+                }
             }
             if (world == null) {
                 plugin.getLogger().warning("practice: could not create world " + config.worldName());
@@ -74,11 +93,50 @@ public final class PocketDimensionManager {
         }
     }
 
+    private World createWorld() {
+        return new WorldCreator(config.worldName())
+                .generator(new org.bukkit.generator.ChunkGenerator() {
+                    @Override
+                    public org.bukkit.generator.ChunkGenerator.ChunkData generateChunkData(
+                            World world, java.util.Random random, int chunkX, int chunkZ,
+                            org.bukkit.generator.ChunkGenerator.BiomeGrid biome) {
+                        return createChunkData(world);
+                    }
+                })
+                .createWorld();
+    }
+
+    private Path worldFolder() {
+        return Bukkit.getWorldContainer().toPath().resolve(config.worldName()).toAbsolutePath().normalize();
+    }
+
+    private void writeMarker(Path folder) {
+        try {
+            Files.createDirectories(folder);
+            Path marker = folder.resolve(MARKER);
+            if (!Files.exists(marker)) {
+                Files.createFile(marker);
+            }
+        } catch (IOException e) {
+            plugin.getLogger().warning("practice: could not write world marker: " + e.getMessage());
+        }
+    }
+
     private void deleteWorldFolder() throws IOException {
-        Path folder = Bukkit.getWorldContainer().toPath().resolve(config.worldName());
+        Path folder = worldFolder();
         if (!Files.exists(folder)) {
             return;
         }
+        if (!Files.exists(folder.resolve(MARKER))) {
+            plugin.getLogger().warning("practice: refusing to delete unmarked world folder " + folder);
+            return;
+        }
+        Path container = Bukkit.getWorldContainer().toPath().toAbsolutePath().normalize();
+        if (!folder.startsWith(container)) {
+            plugin.getLogger().warning("practice: refusing to delete folder outside world container " + folder);
+            return;
+        }
+        plugin.getLogger().info("practice: deleting ephemeral practice world folder " + folder);
         try (var walk = Files.walk(folder)) {
             for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
                 Files.deleteIfExists(path);
@@ -106,16 +164,34 @@ public final class PocketDimensionManager {
         int centerX = ArenaSlotPool.platformX(slot, config.gridSpacing());
         int y = config.platformY() - 1;
         int radius = config.platformRadius();
+        Map<Long, BlockState> originals = platformOriginals.computeIfAbsent(slot,
+                ignored -> new LinkedHashMap<>());
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
-                world.getBlockAt(centerX + dx, y, dz).setBlockData(
-                        config.platformMaterial().createBlockData(), false);
+                Block block = world.getBlockAt(centerX + dx, y, dz);
+                long key = PracticeSession.packBlockPos(block.getX(), block.getY(), block.getZ());
+                if (!originals.containsKey(key)) { // first build only: never re-snapshot on reset-rebuild
+                    originals.put(key, block.getState(true));
+                }
+                // Snapshot is taken above; clear a live container so the overwrite
+                // drops nothing (contents survive only in the snapshot).
+                if (block.getState() instanceof org.bukkit.block.Container container) {
+                    container.getInventory().clear();
+                }
+                block.setBlockData(config.platformMaterial().createBlockData(), false);
             }
         }
     }
 
     private void removePlatform(int slot) {
         if (world == null) {
+            return;
+        }
+        Map<Long, BlockState> originals = platformOriginals.remove(slot);
+        if (originals != null) {
+            for (BlockState state : originals.values()) {
+                state.update(true, false);
+            }
             return;
         }
         int centerX = ArenaSlotPool.platformX(slot, config.gridSpacing());
@@ -136,17 +212,20 @@ public final class PocketDimensionManager {
         if (world == null || session == null) {
             return;
         }
-        for (Map.Entry<Long, BlockData> entry : session.originalBlocks().entrySet()) {
-            long packed = entry.getKey();
-            world.getBlockAt(PracticeSession.unpackX(packed), PracticeSession.unpackY(packed),
-                    PracticeSession.unpackZ(packed)).setBlockData(entry.getValue(), false);
+        for (Map.Entry<Long, BlockState> entry : session.originalBlocks().entrySet()) {
+            if (!entry.getValue().update(true, false)) {
+                plugin.getLogger().warning("practice: could not restore journaled block at "
+                        + entry.getValue().getLocation());
+            }
         }
         session.clearRecordedBlocks();
         Location center = session.arenaCenter();
         if (center != null) {
+            UUID botEntityUuid = session.bot() == null ? null : session.bot().entityUuid();
             int radius = config.arenaBuildRadius();
             for (Entity entity : world.getNearbyEntities(center, radius, radius, radius)) {
-                if (!(entity instanceof Player)) {
+                if (!(entity instanceof Player)
+                        && (botEntityUuid == null || !botEntityUuid.equals(entity.getUniqueId()))) {
                     entity.remove();
                 }
             }
@@ -185,7 +264,9 @@ public final class PocketDimensionManager {
 
     public void shutdown() {
         if (world != null) {
-            Bukkit.unloadWorld(world, false);
+            if (!Bukkit.unloadWorld(world, false)) {
+                plugin.getLogger().warning("practice: could not unload world " + config.worldName());
+            }
             world = null;
         }
     }

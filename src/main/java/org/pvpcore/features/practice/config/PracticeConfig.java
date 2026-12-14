@@ -1,5 +1,6 @@
 package org.pvpcore.features.practice.config;
 
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -17,6 +18,7 @@ public final class PracticeConfig {
     private final boolean enabled;
     private final boolean voidDefaultEnabled;
     private final String worldName;
+    private final int maxJournaledBlocks;
     private final int gridSpacing;
     private final int platformY;
     private final int platformRadius;
@@ -42,7 +44,8 @@ public final class PracticeConfig {
     private PracticeConfig(FileConfiguration yaml) {
         this.enabled = yaml.getBoolean("enabled", true);
         this.voidDefaultEnabled = yaml.getBoolean("void-world.default-enabled", true);
-        this.worldName = yaml.getString("void-world.world-name", "pvpcore_practice");
+        this.worldName = validatedWorldName(yaml.getString("void-world.world-name", "pvpcore_practice"));
+        this.maxJournaledBlocks = Math.max(1, yaml.getInt("void-world.max-journaled-blocks", 65536));
         this.gridSpacing = Math.max(512, yaml.getInt("void-world.grid-spacing", 2048));
         this.platformY = clamp(yaml.getInt("void-world.platform-y", 100), 1, 300);
         this.platformRadius = Math.max(1, yaml.getInt("void-world.platform-radius", 7));
@@ -88,6 +91,22 @@ public final class PracticeConfig {
         return Math.max(min, Math.min(max, value));
     }
 
+    private static String validatedWorldName(String raw) {
+        if (raw != null && raw.matches("[A-Za-z0-9_-]+")) {
+            return raw;
+        }
+        try {
+            var logger = Bukkit.getLogger();
+            if (logger != null) {
+                logger.warning("practice: invalid void-world.world-name '" + raw
+                        + "', falling back to pvpcore_practice");
+            }
+        } catch (Throwable ignored) {
+            // No server running (unit tests); fallback still applies.
+        }
+        return "pvpcore_practice";
+    }
+
     private static Material material(String name) {
         Material material = Material.matchMaterial(name == null ? "STONE" : name);
         return material == null || !material.isBlock() ? Material.STONE : material;
@@ -96,6 +115,7 @@ public final class PracticeConfig {
     public boolean enabled() { return enabled; }
     public boolean voidDefaultEnabled() { return voidDefaultEnabled; }
     public String worldName() { return worldName; }
+    public int maxJournaledBlocks() { return maxJournaledBlocks; }
     public int gridSpacing() { return gridSpacing; }
     public int platformY() { return platformY; }
     public int platformRadius() { return platformRadius; }

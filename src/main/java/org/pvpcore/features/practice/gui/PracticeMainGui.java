@@ -131,18 +131,17 @@ public final class PracticeMainGui extends GuiScreen {
             place(content, 2, 5, button(Material.END_STONE, GuiTheme.GREEN + "<bold>Enter void arena</bold>",
                             GuiTheme.hint("Click", "enter")),
                     (p, e) -> {
-                        if (manager.session(p.getUniqueId()) != null) {
-                            manager.leave(p);
-                        }
-                        manager.start(p, PracticeMode.VOID);
+                        manager.switchToVoid(p);
                         p.closeInventory();
                     });
-            place(content, 6, 5, button(Material.GRASS_BLOCK, GuiTheme.GREEN + "<bold>Practice locally</bold>",
-                            GuiTheme.hint("Click", "stay here")),
-                    (p, e) -> {
-                        manager.start(p, PracticeMode.LOCAL);
-                        refresh();
-                    });
+            if (module.config() != null && module.config().localSpawnEnabled()) {
+                place(content, 6, 5, button(Material.GRASS_BLOCK, GuiTheme.GREEN + "<bold>Practice locally</bold>",
+                                GuiTheme.hint("Click", "stay here")),
+                        (p, e) -> {
+                            manager.start(p, PracticeMode.LOCAL);
+                            refresh();
+                        });
+            }
         }
     }
 

@@ -31,6 +31,7 @@ public final class PracticeManager {
     private final PracticeConfig config;
     private final PocketDimensionManager dimension;
     private final Map<UUID, PracticeSession> sessions = new ConcurrentHashMap<>();
+    private final Map<Integer, PracticeSession> bySlot = new ConcurrentHashMap<>();
     private final Map<UUID, PracticeBot> bots = new ConcurrentHashMap<>();
     private final Set<UUID> returning = new HashSet<>();
     private MannequinBotBridge bridge;
@@ -75,6 +76,28 @@ public final class PracticeManager {
     }
 
     public boolean start(Player owner, PracticeMode mode) {
+        return start(owner, mode, owner.getLocation());
+    }
+
+    /** Ends any existing session (no return teleport) and starts a VOID session at the old return location. */
+    public boolean switchToVoid(Player owner) {
+        PracticeSession old = sessions.get(owner.getUniqueId());
+        Location returnLocation = old != null && old.returnLocation() != null
+                ? old.returnLocation() : owner.getLocation();
+        if (old != null) {
+            endSession(owner.getUniqueId(), EndReason.SWITCH);
+        }
+        if (!start(owner, PracticeMode.VOID, returnLocation)) {
+            if (old != null) {
+                // The old session (and its arena) is gone: put the player somewhere safe.
+                owner.teleportAsync(returnLocation);
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private boolean start(Player owner, PracticeMode mode, Location returnLocation) {
         PracticeSession existing = sessions.get(owner.getUniqueId());
         if (existing != null) {
             openGui(owner);
@@ -89,19 +112,38 @@ public final class PracticeManager {
             messages(owner, "combat-tagged");
             return false;
         }
+        if (mode == PracticeMode.LOCAL && !config.localSpawnEnabled()) {
+            messages(owner, "unavailable", "reason", "local spawn disabled in practice/config.yml");
+            return false;
+        }
         if (mode == PracticeMode.VOID && !ensureWorld(owner)) {
             return false;
         }
         PracticeSession session = new PracticeSession(owner.getUniqueId(),
-                new BotSettings(config), owner.getLocation());
+                new BotSettings(config), returnLocation, config.maxJournaledBlocks());
         sessions.put(owner.getUniqueId(), session);
         if (mode == PracticeMode.VOID) {
             int slot = dimension.slots().allocate();
             session.setGridSlot(slot);
+            bySlot.put(slot, session);
             Location center = dimension.platformCenter(slot);
             session.setArenaCenter(center);
-            dimension.buildPlatform(slot);
-            owner.teleportAsync(center).thenRun(() -> Bukkit.getScheduler().runTask(plugin, () -> {
+            try {
+                dimension.buildPlatform(slot);
+            } catch (RuntimeException failure) {
+                plugin.getLogger().warning("practice: could not build arena platform: "
+                        + failure.getMessage());
+                endSession(owner.getUniqueId(), EndReason.TELEPORT);
+                return false;
+            }
+            owner.teleportAsync(center).whenComplete((ok, ex) -> Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!owner.isOnline() || sessions.get(owner.getUniqueId()) != session) {
+                    return;
+                }
+                if (ex != null || !Boolean.TRUE.equals(ok)) {
+                    endSession(owner.getUniqueId(), EndReason.TELEPORT);
+                    return;
+                }
                 owner.setFallDistance(0);
                 owner.setVelocity(new Vector());
                 openGui(owner);
@@ -112,9 +154,22 @@ public final class PracticeManager {
         return true;
     }
 
+    /** Slot-indexed arena lookup; verifies bounds before returning a session. */
+    public PracticeSession sessionAt(Location location) {
+        if (location == null || dimension.world() == null || location.getWorld() != dimension.world()) {
+            return null;
+        }
+        int slot = (int) Math.round(location.getX() / (double) config.gridSpacing());
+        PracticeSession session = bySlot.get(slot);
+        if (session == null || !dimension.isWithinArenaBounds(session, location)) {
+            return null;
+        }
+        return session;
+    }
+
     private boolean ensureWorld(Player owner) {
         if (dimension.world() == null && !dimension.initializeWorld()) {
-            messages(owner, "unavailable", "void world could not be created");
+            messages(owner, "unavailable", "reason", "void world could not be created");
             return false;
         }
         return true;
@@ -144,17 +199,24 @@ public final class PracticeManager {
             session.setBot(null);
         }
         if (session.gridSlot() >= 0) {
+            bySlot.remove(session.gridSlot(), session);
             dimension.destroyArena(session);
         }
         Player player = Bukkit.getPlayer(ownerId);
         boolean returnOwner = player != null && player.isOnline()
-                && reason != EndReason.QUIT && reason != EndReason.TELEPORT
+                && reason != EndReason.QUIT && reason != EndReason.TELEPORT && reason != EndReason.SWITCH
                 && session.returnLocation() != null;
         if (returnOwner) {
             returning.add(ownerId);
             Location target = session.returnLocation();
-            player.teleportAsync(target).thenRun(() -> Bukkit.getScheduler().runTask(plugin,
-                    () -> returning.remove(ownerId)));
+            player.teleportAsync(target).whenComplete((ok, ex) -> Bukkit.getScheduler().runTask(plugin, () -> {
+                returning.remove(ownerId);
+                if (ex != null || !Boolean.TRUE.equals(ok)) {
+                    plugin.getLogger().warning("practice: could not return " + ownerId + " to " + target
+                            + (ex != null ? ": " + ex.getMessage() : "")
+                            + "; the player may be left in the practice world");
+                }
+            }));
             messages(player, "session-ended");
         }
     }
@@ -189,7 +251,10 @@ public final class PracticeManager {
         if (session == null || session.arenaCenter() == null) {
             return;
         }
-        player.teleportAsync(session.arenaCenter()).thenRun(() -> Bukkit.getScheduler().runTask(plugin, () -> {
+        player.teleportAsync(session.arenaCenter()).thenAccept(ok -> Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!ok || !player.isOnline() || sessions.get(player.getUniqueId()) != session) {
+                return;
+            }
             player.setFallDistance(0);
             player.setVelocity(new Vector());
         }));
@@ -296,7 +361,7 @@ public final class PracticeManager {
             return;
         }
         if (bridge == null) {
-            messages(owner, "unavailable", "bot bridge not loaded");
+            messages(owner, "unavailable", "reason", "bot bridge not loaded");
             return;
         }
         if (BotInventoryMapping.isEmpty(session.settings().kitContents())) {

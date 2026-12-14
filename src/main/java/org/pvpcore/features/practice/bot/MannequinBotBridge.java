@@ -21,8 +21,14 @@ import java.util.UUID;
  */
 public class MannequinBotBridge {
 
-    // 1 engages blocking immediately per 2026-12-13 spike.
-    public static final int NUDGE_REMAINING_TICKS = 1;
+    /** Vanilla shield max use duration in ticks. */
+    public static final int SHIELD_MAX_USE_TICKS = 72000;
+
+    // Remaining-time target while raised: elapsed = SHIELD_BLOCK_DELAY_TICKS engages
+    // blocking (spike-verified), but the use-item will not expire for ~71995 ticks.
+    // A remaining of 1 expired between per-tick nudges, dropping the raise.
+    public static final int NUDGE_REMAINING_TICKS =
+            SHIELD_MAX_USE_TICKS - PracticeBot.SHIELD_BLOCK_DELAY_TICKS;
 
     private final PracticeManager manager;
 
@@ -129,7 +135,7 @@ public class MannequinBotBridge {
                     && equipment.getItemInOffHand() != null
                     && equipment.getItemInOffHand().getType() == Material.SHIELD;
             mannequin.startUsingItem(offhandShield ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND);
-            mannequin.setActiveItemRemainingTime(NUDGE_REMAINING_TICKS);
+            sustainActiveItem(mannequin);
         } else {
             mannequin.clearActiveItem();
         }
@@ -144,8 +150,26 @@ public class MannequinBotBridge {
         var active = mannequin.getActiveItem();
         if (active != null && active.getType() == Material.SHIELD
                 && mannequin.getActiveItemRemainingTime() <= PracticeBot.SHIELD_BLOCK_DELAY_TICKS) {
-            mannequin.setActiveItemRemainingTime(NUDGE_REMAINING_TICKS);
+            sustainActiveItem(mannequin);
         }
+    }
+
+    /**
+     * Sets remaining time to maxUse - block delay: elapsed ticks reach the delay
+     * (blocking engages) while the use-item stays alive for ~maxUse ticks.
+     * Falls back to {@link #SHIELD_MAX_USE_TICKS} when the read is unavailable/tiny.
+     */
+    private static void sustainActiveItem(Mannequin mannequin) {
+        int maxUse = SHIELD_MAX_USE_TICKS;
+        try {
+            int remaining = mannequin.getActiveItemRemainingTime();
+            if (remaining > PracticeBot.SHIELD_BLOCK_DELAY_TICKS) {
+                maxUse = remaining;
+            }
+        } catch (RuntimeException ignored) {
+            // fall back to the vanilla shield duration
+        }
+        mannequin.setActiveItemRemainingTime(maxUse - PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
     }
 
     public void setHeadRotation(PracticeBot bot, float yaw) {

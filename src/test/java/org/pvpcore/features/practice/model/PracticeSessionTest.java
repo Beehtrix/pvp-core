@@ -2,7 +2,7 @@ package org.pvpcore.features.practice.model;
 
 import org.bukkit.Material;
 import org.bukkit.block.Block;
-import org.bukkit.block.data.BlockData;
+import org.bukkit.block.BlockState;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,7 +14,9 @@ import org.pvpcore.features.practice.config.PracticeConfig;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PracticeSessionTest {
 
@@ -51,12 +53,34 @@ class PracticeSessionTest {
                 new BotSettings(PracticeConfig.from(new org.bukkit.configuration.file.YamlConfiguration())),
                 world.getSpawnLocation());
         Block block = world.getBlockAt(3, 64, -2);
-        BlockData first = Material.STONE.createBlockData();
-        BlockData second = Material.DIRT.createBlockData();
-        session.recordOriginalBlock(block, first);
-        session.recordOriginalBlock(block, second);
+        block.setType(Material.STONE);
+        BlockState first = block.getState(true);
+        block.setType(Material.DIRT);
+        BlockState second = block.getState(true);
+        assertTrue(session.recordOriginalBlock(block, first));
+        assertTrue(session.recordOriginalBlock(block, second));
         assertEquals(1, session.originalBlocks().size());
         assertSame(first, session.originalBlocks().get(
                 PracticeSession.packBlockPos(3, 64, -2)));
     }
+
+    @Test
+    void recordOriginalBlockRefusesNewPositionsAtCap() {
+        WorldMock world = server.addSimpleWorld("practice-test-cap");
+        PracticeSession session = new PracticeSession(UUID.randomUUID(),
+                new BotSettings(PracticeConfig.from(new org.bukkit.configuration.file.YamlConfiguration())),
+                world.getSpawnLocation(), 1);
+        Block first = world.getBlockAt(0, 64, 0);
+        Block second = world.getBlockAt(1, 64, 0);
+        assertTrue(session.recordOriginalBlock(first, first.getState(true)));
+        assertFalse(session.recordOriginalBlock(second, second.getState(true)));
+        // Already-present positions still succeed (idempotent first-wins).
+        assertTrue(session.recordOriginalBlock(first, first.getState(true)));
+        assertEquals(1, session.originalBlocks().size());
+    }
+
+    // Note: a container-snapshot test (chest contents restored via BlockState.update) is not
+    // possible with MockBukkit: its ChestMock does not carry inventory contents through
+    // getState(true)/update, so the restore assertion fails with a null item. Needs a real
+    // server smoke test.
 }
