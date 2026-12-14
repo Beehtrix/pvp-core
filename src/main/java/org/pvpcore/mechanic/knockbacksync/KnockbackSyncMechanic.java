@@ -178,7 +178,7 @@ public final class KnockbackSyncMechanic implements Mechanic, Listener {
         if (plugin == null || active) {
             return;
         }
-        if (!plugin.coreConfig().isEnabled(id(), false)) {
+        if (!wantsEnabled(plugin.coreConfig(), defaultEnabled())) {
             return; // Stored config no longer wants this mechanic on.
         }
         Plugin kbSync = Bukkit.getPluginManager().getPlugin(PLUGIN_NAME);
@@ -191,5 +191,13 @@ public final class KnockbackSyncMechanic implements Mechanic, Listener {
                 "Knockback Sync hooked into external plugin ("
                         + kbSync.getPluginMeta().getVersion()
                         + ") after " + reason + ".");
+    }
+
+    /**
+     * Stored toggle, falling back to the registry default rather than a hardcoded value (B20),
+     * so changing {@link #defaultEnabled()} is enough.
+     */
+    boolean wantsEnabled(org.pvpcore.config.core.CoreConfig config, boolean registryDefault) {
+        return config.isEnabled(id(), registryDefault);
     }
 }

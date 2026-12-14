@@ -12,7 +12,6 @@ import java.util.List;
 public final class ConfigUpdater {
 
     private static final List<ConfigSpec> BUNDLED_CONFIGS = List.of(
-            new ConfigSpec("config.yml", List.of()),
             new ConfigSpec("messages.yml", List.of()),
             new ConfigSpec("kits/config.yml",
                     List.of("customize.max-layers", "customize.allowed-banner-patterns")),

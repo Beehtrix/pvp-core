@@ -11,6 +11,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.config.managed.ConfigDocumentIO;
+import org.pvpcore.config.core.RootConfigCodec;
 import org.pvpcore.config.profile.ServerProfile;
 import org.pvpcore.config.teleport.TeleportConfigCodec;
 import org.pvpcore.features.combat.CombatConfig;
@@ -68,11 +69,14 @@ final class ProfileFeatureCommands {
 
         org.pvpcore.config.store.YamlTransaction tx = new org.pvpcore.config.store.YamlTransaction();
 
-        tx.edit(root.resolve("config.yml"), yaml -> {
-            for (Map.Entry<String, Boolean> entry : chosen.mechanics().entrySet()) {
-                yaml.set("mechanics." + entry.getKey() + ".enabled", entry.getValue());
-            }
-        });
+        tx.editText(root.resolve(RootConfigCodec.RELATIVE_PATH), current -> RootConfigCodec.MANAGED.patchText(
+                current,
+                node -> {
+                    for (Map.Entry<String, Boolean> entry : chosen.mechanics().entrySet()) {
+                        ConfigDocumentIO.put(node, "mechanics." + entry.getKey() + ".enabled", entry.getValue());
+                    }
+                },
+                ConfigDocumentIO.readBundledText(plugin, RootConfigCodec.RELATIVE_PATH)));
         tx.edit(root.resolve("kits/config.yml"), yaml -> {
             yaml.set("enabled", chosen.kitsEnabled());
             yaml.set("kits.load-cooldown-seconds", chosen.kitLoadCooldownSeconds());
