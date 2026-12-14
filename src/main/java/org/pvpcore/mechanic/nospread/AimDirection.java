@@ -1,6 +1,5 @@
 package org.pvpcore.mechanic.nospread;
 
-import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
 /**
@@ -33,20 +32,39 @@ final class AimDirection {
     /**
      * Finds the exact direction behind a vanilla shot.
      *
-     * @param shooter        the player that fired the projectile
+     * @param eyeDirection   the shooter's look direction (eye location)
      * @param shot           the projectile's velocity, including the random spread
      * @param multishotLevel the Multishot level of the used weapon, or {@code 0}
      * @return the closest candidate direction, with the angle it differs from the shot
      */
-    static Aim nearest(Player shooter, Vector shot, int multishotLevel) {
-        Vector look = shooter.getEyeLocation().getDirection().normalize();
+    static Aim nearest(Vector eyeDirection, Vector shot, int multishotLevel) {
+        Vector look = eyeDirection.clone().normalize();
         Aim best = measure(shot, look);
         if (multishotLevel > 0) {
+            // Vanilla rotates Multishot arrows around the view-up axis
+            // (CrossbowItem: livingEntity.getUpVector), not around world Y.
+            Vector up = viewUp(look);
             double offset = Math.toRadians(MULTISHOT_DEGREES_PER_LEVEL * multishotLevel);
-            best = closer(best, measure(shot, look.clone().rotateAroundY(offset)));
-            best = closer(best, measure(shot, look.clone().rotateAroundY(-offset)));
+            best = closer(best, measure(shot, look.clone().rotateAroundAxis(up, offset)));
+            best = closer(best, measure(shot, look.clone().rotateAroundAxis(up, -offset)));
         }
         return best;
+    }
+
+    /** The view-up axis for a look direction: world up made perpendicular to it. */
+    static Vector viewUp(Vector look) {
+        Vector up = Math.abs(look.getY()) > 0.999 ? new Vector(0, 0, 1) : new Vector(0, 1, 0);
+        return up.subtract(look.clone().multiply(look.dot(up))).normalize();
+    }
+
+    /**
+     * Removes the shooter's own movement from a shot velocity. Vanilla adds it to
+     * every projectile ({@code Projectile.shootFromRotation} → {@code addDeltaMovement}),
+     * so a sprinting player's shot can otherwise look several degrees off aim.
+     */
+    static Vector withoutShooterMovement(Vector shot, Vector shooterMovement, boolean onGround) {
+        return shot.clone().subtract(new Vector(
+                shooterMovement.getX(), onGround ? 0.0 : shooterMovement.getY(), shooterMovement.getZ()));
     }
 
     private static Aim measure(Vector shot, Vector candidate) {
