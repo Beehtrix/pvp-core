@@ -131,6 +131,23 @@ class TotemDamageListenerTest {
         assertFalse(TotemDamageListener.isLethal(20.0, 0.0), "no damage is never lethal");
     }
 
+    @Test
+    void absorptionDoesNotMakeLethalHitNonLethal() {
+        // getFinalDamage() (2.0) already accounts for absorption, so health 1 minus 2 is
+        // lethal even though absorption would cover it in a naive health+absorption check.
+        player.setAbsorptionAmount(4.0);
+        tracker.packetReceived(player.getUniqueId(), TotemSwapTracker.Action.HOTBAR_CHANGE);
+        DamageSource source = DamageSource.builder(DamageType.GENERIC).build();
+
+        EntityDamageEvent event = new EntityDamageEvent(player,
+                EntityDamageEvent.DamageCause.CUSTOM, source, 2.0);
+        Bukkit.getPluginManager().callEvent(event);
+
+        assertTrue(event.isCancelled(), "hit lethal after absorption must be deferred for the pending packet");
+        server.getScheduler().performTicks(8);
+        assertEquals(1, player.damageCalls, "deferred hit must be replayed once");
+    }
+
     /** MockBukkit's damage() is unimplemented, so the third call stands in for a mid-replay failure. */
     private static final class FlakyPlayer extends PlayerMock {
         private int damageCalls;
