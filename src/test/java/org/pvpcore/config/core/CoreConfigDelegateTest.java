@@ -11,6 +11,10 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * The failure case replaces the target with a directory, which cannot be written on any
+ * platform (a read-only file can: the rename succeeds for root on Linux CI).
+ */
 class CoreConfigDelegateTest {
 
     private PluginMock plugin;
@@ -43,6 +47,17 @@ class CoreConfigDelegateTest {
     }
 
     @Test
+    void failedWriteLeavesValueUnchanged() throws Exception {
+        CoreConfig config = new CoreConfig(plugin);
+        Path target = file();
+        Files.delete(target);
+        Files.createDirectory(target);
+
+        assertFalse(config.setEnabled("clumps", true));
+        assertFalse(config.isEnabled("clumps", false), "in-memory value must not change on failure");
+    }
+
+    @Test
     void refusalToPatchReturnsFalseAndLeavesValueUnchanged() throws Exception {
         CoreConfig config = new CoreConfig(plugin);
         // A block scalar is outside the patcher's supported subset: the write attempt must
@@ -54,19 +69,5 @@ class CoreConfigDelegateTest {
         assertFalse(config.setEnabled("clumps", true));
         assertFalse(config.isEnabled("clumps", false));
         assertEquals(withBlock, Files.readString(file()));
-    }
-
-    @Test
-    void failedWriteLeavesFileAndValueUnchanged() throws Exception {
-        CoreConfig config = new CoreConfig(plugin);
-        String before = Files.readString(file());
-        file().toFile().setReadOnly();
-        try {
-            assertFalse(config.setEnabled("clumps", true));
-            assertFalse(config.isEnabled("clumps", false), "in-memory value must not change on failure");
-        } finally {
-            file().toFile().setWritable(true);
-        }
-        assertEquals(before, Files.readString(file()));
     }
 }

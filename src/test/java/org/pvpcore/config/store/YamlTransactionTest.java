@@ -9,6 +9,9 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+// Phase 2 is forced to fail by making the second target a directory, which the atomic move
+// cannot replace on any platform (a read-only file relies on Windows rename semantics and
+// passes for root on Linux CI).
 class YamlTransactionTest {
 
     @TempDir Path dir;
@@ -27,18 +30,16 @@ class YamlTransactionTest {
         assertEquals("y: 2\n", Files.readString(b));
     }
 
-    // Second file read-only: phase 1 reads it fine, phase 2's atomic replace fails
-    // (on Windows the rename onto a read-only target is denied) after file 1 was replaced.
-    private Path readOnlySecond() throws Exception {
-        Path b = dir.resolve("b.yml"); Files.writeString(b, "y: 2\n");
-        b.toFile().setReadOnly();
+    /** Second target is a directory: phase 2's atomic replace fails after file 1 was replaced. */
+    private Path dirSecond() throws Exception {
+        Path b = dir.resolve("b.yml"); Files.createDirectory(b);
         return b;
     }
 
     @Test
     void failureOnSecondFileRestoresFirst() throws Exception {
         Path a = dir.resolve("a.yml"); Files.writeString(a, "x: 1\n");
-        Path b = readOnlySecond();
+        Path b = dirSecond();
         YamlTransaction tx = new YamlTransaction()
                 .edit(a, y -> y.set("x", 99))
                 .edit(b, y -> y.set("y", 3));
@@ -49,7 +50,7 @@ class YamlTransactionTest {
     @Test
     void newFileDeletedOnRollback() throws Exception {
         Path a = dir.resolve("new.yml");
-        Path b = readOnlySecond();
+        Path b = dirSecond();
         YamlTransaction tx = new YamlTransaction()
                 .edit(a, y -> y.set("x", 1))
                 .edit(b, y -> y.set("y", 3));
