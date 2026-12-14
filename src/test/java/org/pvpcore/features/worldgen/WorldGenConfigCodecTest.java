@@ -60,6 +60,7 @@ class WorldGenConfigCodecTest {
     @Test
     void corruptEnabledIsFalseWithWarning() throws IOException {
         ConfigDiagnostics d = new ConfigDiagnostics();
+        // Quoted on purpose: unquoted "yes" is a YAML 1.1 boolean, i.e. a valid value. Do not "fix" this.
         assertFalse(decode("enabled: \"yes\"\n", d).enabled());
         assertTrue(d.warnings().stream().anyMatch(w -> w.startsWith("enabled")));
     }
