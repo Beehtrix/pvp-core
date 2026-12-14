@@ -120,6 +120,16 @@ class CommentPreservingWriterTest {
     }
 
     @Test
+    void changedListKeepsTrailingCommentsOnUnchangedItems() throws IOException {
+        String text = "whitelist:\n  - APPLE # fruit\n  - STICK # a stick\n";
+        ConfigurationNode after = parse("whitelist:\n  - STICK\n  - APPLE\n  - BONE\n");
+
+        // The comment follows its item value when the list is rewritten and reordered.
+        assertEquals("whitelist:\n  - STICK # a stick\n  - APPLE # fruit\n  - BONE\n",
+                CommentPreservingWriter.patch(text, parse(text), after, text));
+    }
+
+    @Test
     void crlfInputIsNormalizedAndPatched() throws IOException {
         String text = "a: 1\r\nb: 2\r\n";
         ConfigurationNode before = parse(text);

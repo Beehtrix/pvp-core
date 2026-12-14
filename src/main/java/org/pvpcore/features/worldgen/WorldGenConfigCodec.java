@@ -143,10 +143,11 @@ public final class WorldGenConfigCodec implements ConfigCodec<WorldGenConfigCode
         if (raw == null) {
             return fallback;
         }
-        if (raw instanceof Number number && Double.isFinite(number.doubleValue())) {
+        if (raw instanceof Number number && Double.isFinite(number.doubleValue())
+                && number.doubleValue() == Math.rint(number.doubleValue())) {
             return number.longValue();
         }
-        d.warn(path, "must be a number, got " + raw + "; using " + fallback);
+        d.warn(path, "must be a whole number, got " + raw + "; using " + fallback);
         return fallback;
     }
 
@@ -161,8 +162,12 @@ public final class WorldGenConfigCodec implements ConfigCodec<WorldGenConfigCode
         }
         Set<String> out = new HashSet<>();
         for (Object item : list) {
-            if (item != null && !String.valueOf(item).isEmpty()) {
-                out.add(String.valueOf(item));
+            if (item instanceof String text) {
+                if (!text.isEmpty()) {
+                    out.add(text);
+                }
+            } else {
+                d.warn("expected-worlds", "entries must be world names, got " + item + "; skipped");
             }
         }
         return Set.copyOf(out);

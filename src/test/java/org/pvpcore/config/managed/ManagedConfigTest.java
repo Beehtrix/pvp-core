@@ -78,6 +78,7 @@ class ManagedConfigTest {
         var loaded = managed(RENAME_OLD_TO_NAME).loadFrom(file, TEMPLATE_V2);
 
         assertEquals(ManagedConfig.Status.NEWER_VERSION, loaded.status());
+        assertTrue(loaded.keepPrevious(), "a downgrade must not silently adopt newer-schema values");
         assertEquals(text, Files.readString(file));
         assertEquals(0, backups(dir));
     }

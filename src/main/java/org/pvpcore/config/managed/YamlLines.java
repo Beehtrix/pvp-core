@@ -42,6 +42,10 @@ final class YamlLines {
         final String comment;
         int childIndent = -1;
         boolean hasChildren;
+        /** Raw value text of each list item, in file order. */
+        final List<String> itemTexts = new ArrayList<>();
+        /** Trailing comment (with its leading whitespace) per list item, aligned with itemTexts. */
+        final List<String> itemComments = new ArrayList<>();
         /** Exclusive. Covers children and list items, never trailing comments. */
         int endLine;
         int lastContent;
@@ -124,6 +128,9 @@ final class YamlLines {
                 }
                 owner.hasChildren = true;
                 owner.noteChild(indent);
+                Split itemSplit = splitComment(trimmed.substring(1));
+                owner.itemTexts.add(itemSplit.value());
+                owner.itemComments.add(itemSplit.comment());
                 touch(open, i);
                 commentStart = -1;
                 continue;

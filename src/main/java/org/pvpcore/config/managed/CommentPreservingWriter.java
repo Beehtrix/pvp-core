@@ -105,7 +105,8 @@ final class CommentPreservingWriter {
         String head = out.get(entry.keyLine).substring(0, entry.colon + 1);
         out.subList(entry.keyLine + 1, entry.endLine).clear();
         out.remove(entry.keyLine);
-        out.addAll(entry.keyLine, valueLines(head, entry.comment, entry.indent, value, idx.unit));
+        out.addAll(entry.keyLine, valueLines(head, entry.comment, entry.indent, value, idx.unit,
+                entry.itemTexts, entry.itemComments));
         return String.join("\n", out);
     }
 
@@ -181,6 +182,11 @@ final class CommentPreservingWriter {
      * {@code comment} is kept on the key line when the value is a block.
      */
     static List<String> valueLines(String head, String comment, int indent, Object value, int unit) {
+        return valueLines(head, comment, indent, value, unit, List.of(), List.of());
+    }
+
+    static List<String> valueLines(String head, String comment, int indent, Object value, int unit,
+                                   List<String> oldItemTexts, List<String> oldItemComments) {
         if (value == ConfigTree.EmptyMap.INSTANCE) {
             return List.of(head + " {}" + comment);
         }
@@ -191,12 +197,37 @@ final class CommentPreservingWriter {
             List<String> lines = new ArrayList<>();
             lines.add(head + comment);
             String pad = " ".repeat(indent + unit);
+            // A trailing comment belongs to its item value, so it follows the item when the
+            // list is reordered or other items change. Changed items lose their old comment.
+            Map<String, java.util.ArrayDeque<String>> commentsByValue = new java.util.HashMap<>();
+            for (int i = 0; i < oldItemTexts.size() && i < oldItemComments.size(); i++) {
+                commentsByValue.computeIfAbsent(canonicalKey(oldItemTexts.get(i)), k -> new java.util.ArrayDeque<>())
+                        .add(oldItemComments.get(i));
+            }
             for (Object item : items) {
-                lines.add(pad + "- " + scalar(item));
+                java.util.ArrayDeque<String> queue = commentsByValue.get(canonicalKey(item));
+                String itemComment = queue == null || queue.isEmpty() ? "" : queue.poll();
+                lines.add(pad + "- " + scalar(item) + itemComment);
             }
             return lines;
         }
         return List.of(head + " " + scalar(value) + comment);
+    }
+
+    /** Matches a rendered item to its old text regardless of quoting or number format. */
+    private static String canonicalKey(Object item) {
+        if (item instanceof BigDecimal decimal) {
+            return decimal.stripTrailingZeros().toPlainString();
+        }
+        if (item instanceof Boolean || item instanceof Number) {
+            return String.valueOf(item);
+        }
+        String text = YamlLines.unquote(String.valueOf(item).strip());
+        try {
+            return new BigDecimal(text).stripTrailingZeros().toPlainString();
+        } catch (NumberFormatException notNumeric) {
+            return text;
+        }
     }
 
     static String scalar(Object value) {
