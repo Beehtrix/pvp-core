@@ -1,12 +1,8 @@
 package org.pvpcore.mechanic.knockbacksync;
 
 import org.bukkit.Bukkit;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
-import org.bukkit.event.server.PluginEnableEvent;
-import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.plugin.Plugin;
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.mechanic.Mechanic;
@@ -15,11 +11,13 @@ import org.pvpcore.mechanic.Mechanic;
  * Detects and exposes the external KnockbackSync plugin.
  *
  * <p>PvPCore does not port KnockbackSync or manage its lifecycle. This mechanic
- * verifies that the standalone KnockbackSync plugin is installed and enabled,
- * reports its state via {@code /pvp-core list}, and registers a late-start
- * listener so it can become active automatically if the external plugin enables
- * after PvPCore (PvPCore loads at {@code STARTUP}, KnockbackSync at
- * {@code POSTWORLD}).</p>
+ * verifies that the standalone KnockbackSync plugin is installed and enabled and
+ * reports its state via {@code /pvp-core list}. If the external plugin is not
+ * enabled yet at startup, the mechanic registry retries once at server load
+ * ({@code PvPCorePlugin.onServerLoad} -> {@code enableConfigured()}); after that,
+ * enable it with {@code /pvp-core enable knockbacksync}. A listener inside this
+ * mechanic cannot survive the retry, because the registry unregisters a mechanic
+ * that returns {@code false} from {@link #enable}.</p>
  *
  * <p>Because PvPCore does not own the external plugin, {@link #disable} only
  * clears PvPCore's intent flag; it never calls {@code PluginManager.disablePlugin}.
@@ -82,8 +80,8 @@ public final class KnockbackSyncMechanic implements Mechanic, Listener {
             plugin.getLogger().info(
                     "Knockback Sync: external plugin is loaded (version "
                             + kbSync.getPluginMeta().getVersion()
-                            + ") but not yet enabled. Will activate automatically once it enables.");
-            ensureRetryListener();
+                            + ") but not yet enabled. It is retried at server load; "
+                            + "otherwise enable it with /pvp-core enable knockbacksync.");
             return false;
         }
 
@@ -102,7 +100,6 @@ public final class KnockbackSyncMechanic implements Mechanic, Listener {
         } catch (Throwable ignored) {
             // Listener may not have registered.
         }
-        retryListenerRegistered = false;
         // Do not call PluginManager.disablePlugin: PvPCore does not own the external plugin.
     }
 
@@ -119,81 +116,6 @@ public final class KnockbackSyncMechanic implements Mechanic, Listener {
             return "external plugin running; PvPCore mechanic off";
         }
         return "provided by external KnockbackSync plugin";
-    }
-
-    // ------------------------------------------------------------------
-    // Late-start listener
-    // ------------------------------------------------------------------
-
-    private void ensureRetryListener() {
-        if (retryListenerRegistered || plugin == null) {
-            return;
-        }
-        try {
-            Bukkit.getPluginManager().registerEvents(this, plugin);
-            retryListenerRegistered = true;
-        } catch (Throwable t) {
-            plugin.getLogger().warning(
-                    "Knockback Sync: could not register late-start listener: " + t);
-        }
-    }
-
-    /**
-     * Fires every time any plugin enables. If KnockbackSync just enabled and PvPCore's
-     * stored config still asks for the mechanic, activate and persist the success.
-     */
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onPluginEnable(PluginEnableEvent event) {
-        if (!active && event.getPlugin().getName().equalsIgnoreCase(PLUGIN_NAME)) {
-            retryActivate("external plugin enabled");
-        }
-    }
-
-    /** Fires once at the end of server startup. Final chance to activate. */
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onServerLoad(ServerLoadEvent event) {
-        if (active) {
-            return;
-        }
-        Plugin kbSync = Bukkit.getPluginManager().getPlugin(PLUGIN_NAME);
-        if (kbSync != null && kbSync.isEnabled()) {
-            retryActivate("server finished loading");
-        } else if (kbSync == null) {
-            plugin.getLogger().warning(
-                    "Knockback Sync: external plugin never appeared. "
-                            + "Install it from Modrinth, or disable the mechanic.");
-        } else {
-            plugin.getLogger().warning(
-                    "Knockback Sync: external plugin is loaded but still disabled. "
-                            + "Enable it, then run /pvp-core enable knockbacksync.");
-        }
-    }
-
-    /**
-     * Activates the mechanic if the external plugin is ready and PvPCore's stored
-     * config still asks for it. Does nothing otherwise, so a user who disabled the
-     * mechanic in config is not silently re-enabed by a late-start retry.
-     */
-    private void retryActivate(String reason) {
-        if (plugin == null || active) {
-            return;
-        }
-        if (!wantsEnabled(plugin.coreConfig(), defaultEnabled())) {
-            return; // Stored config no longer wants this mechanic on.
-        }
-        Plugin kbSync = Bukkit.getPluginManager().getPlugin(PLUGIN_NAME);
-        if (kbSync == null || !kbSync.isEnabled()) {
-            return;
-        }
-        active = true;
-        if (!plugin.coreConfig().setEnabled(id(), true)) {
-            plugin.getLogger().warning("Knockback Sync: mechanic is active for this session but the "
-                    + "enabled state could not be saved to config.yml.");
-        }
-        plugin.getLogger().info(
-                "Knockback Sync hooked into external plugin ("
-                        + kbSync.getPluginMeta().getVersion()
-                        + ") after " + reason + ".");
     }
 
     /**
