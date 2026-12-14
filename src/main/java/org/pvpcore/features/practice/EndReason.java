@@ -7,5 +7,6 @@ public enum EndReason {
     TELEPORT,
     DEATH,
     DISABLE,
-    RELOAD
+    RELOAD,
+    SWITCH
 }

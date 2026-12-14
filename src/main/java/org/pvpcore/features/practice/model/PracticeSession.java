@@ -2,7 +2,7 @@ package org.pvpcore.features.practice.model;
 
 import org.bukkit.Location;
 import org.bukkit.block.Block;
-import org.bukkit.block.data.BlockData;
+import org.bukkit.block.BlockState;
 import org.pvpcore.features.practice.bot.PracticeBot;
 
 import java.util.Collections;
@@ -16,15 +16,23 @@ public final class PracticeSession {
     private final UUID ownerId;
     private final BotSettings settings;
     private final Location returnLocation;
-    private final Map<Long, BlockData> originalBlocks = new LinkedHashMap<>();
+    private final Map<Long, BlockState> originalBlocks = new LinkedHashMap<>();
+    private final int maxJournaledBlocks;
     private int gridSlot = -1;
     private Location arenaCenter;
     private volatile PracticeBot bot;
+    private boolean journalFullWarned;
 
     public PracticeSession(UUID ownerId, BotSettings settings, Location returnLocation) {
+        this(ownerId, settings, returnLocation, 65536);
+    }
+
+    public PracticeSession(UUID ownerId, BotSettings settings, Location returnLocation,
+                           int maxJournaledBlocks) {
         this.ownerId = ownerId;
         this.settings = settings;
         this.returnLocation = returnLocation == null ? null : returnLocation.clone();
+        this.maxJournaledBlocks = Math.max(1, maxJournaledBlocks);
     }
 
     public UUID ownerId() { return ownerId; }
@@ -42,16 +50,28 @@ public final class PracticeSession {
     public PracticeBot bot() { return bot; }
     public void setBot(PracticeBot bot) { this.bot = bot; }
 
-    /** Journals the block's previous data; the first recorded data wins. */
-    public void recordOriginalBlock(Block block, BlockData previous) {
+    /** Journals the block's previous state; the first recorded state wins. False when at the cap. */
+    public boolean recordOriginalBlock(Block block, BlockState previous) {
         if (block == null || previous == null) {
-            return;
+            return false;
         }
-        originalBlocks.putIfAbsent(
-                packBlockPos(block.getX(), block.getY(), block.getZ()), previous);
+        long key = packBlockPos(block.getX(), block.getY(), block.getZ());
+        if (originalBlocks.containsKey(key)) {
+            return true;
+        }
+        if (originalBlocks.size() >= maxJournaledBlocks) {
+            return false;
+        }
+        originalBlocks.put(key, previous);
+        return true;
     }
 
-    public Map<Long, BlockData> originalBlocks() {
+    public boolean journalFullWarned() { return journalFullWarned; }
+    public void setJournalFullWarned(boolean journalFullWarned) {
+        this.journalFullWarned = journalFullWarned;
+    }
+
+    public Map<Long, BlockState> originalBlocks() {
         return Collections.unmodifiableMap(originalBlocks);
     }
 

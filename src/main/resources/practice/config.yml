@@ -13,6 +13,8 @@ void-world:
   allow-block-changes: true
   # Players below this Y in the arena are teleported back to the platform.
   void-fall-y: 60
+  # Cap on journaled block states per session (arena reset restores these).
+  max-journaled-blocks: 65536
 
 local-spawn:
   enabled: true

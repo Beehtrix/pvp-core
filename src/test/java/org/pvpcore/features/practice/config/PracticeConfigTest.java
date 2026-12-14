@@ -22,6 +22,8 @@ class PracticeConfigTest {
         assertEquals(7, cfg.platformRadius());
         assertEquals(24, cfg.arenaBuildRadius());
         assertEquals(60, cfg.voidFallY());
+        assertEquals(65536, cfg.maxJournaledBlocks());
+        assertEquals("pvpcore_practice", cfg.worldName());
         assertTrue(cfg.voidDefaultEnabled());
         assertTrue(cfg.defaultAutoShield());
         assertEquals(0, cfg.defaultPingMs());
@@ -39,6 +41,16 @@ class PracticeConfigTest {
         assertEquals(500, cfg.defaultPingMs());
         assertEquals(1, cfg.maxBotsPerPlayer());
         assertEquals(0.0, cfg.defaultShieldCooldownSeconds(), 1e-9);
+    }
+
+    @Test
+    void invalidWorldNameFallsBackAndJournalCapClamps() {
+        var yaml = new YamlConfiguration();
+        yaml.set("void-world.world-name", "../evil world!");
+        yaml.set("void-world.max-journaled-blocks", 0);
+        PracticeConfig cfg = PracticeConfig.from(yaml);
+        assertEquals("pvpcore_practice", cfg.worldName());
+        assertEquals(1, cfg.maxJournaledBlocks());
     }
 
     @Test
