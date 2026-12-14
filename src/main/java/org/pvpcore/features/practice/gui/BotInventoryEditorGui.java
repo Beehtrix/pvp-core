@@ -4,6 +4,8 @@ import com.github.stefvanschie.inventoryframework.gui.type.ChestGui;
 import com.github.stefvanschie.inventoryframework.pane.StaticPane;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -64,7 +66,7 @@ public final class BotInventoryEditorGui extends GuiScreen {
                         GuiTheme.hint("Click", "copy")),
                 (p, e) -> {
                     SoundManager.playClick(p);
-                    ItemStack[] own = BotInventoryMapping.fromPlayerInventory(p.getInventory());
+                    ItemStack[] own = BotInventoryMapping.templateFromPlayerInventory(p.getInventory());
                     System.arraycopy(own, 0, template, 0, template.length);
                     refresh();
                 }, player), 0, 5);
@@ -76,10 +78,8 @@ public final class BotInventoryEditorGui extends GuiScreen {
                     SoundManager.playClick(p);
                     settings.setKitContents(template, "custom");
                     PracticeSession session = module.manager().session(p.getUniqueId());
-                    if (session != null && session.bot() != null && session.bot().bukkit() != null) {
-                        BotInventoryMapping.applyKit(session.bot().bukkit().getInventory(),
-                                template);
-                        session.bot().refreshEquipment();
+                    if (session != null && session.bot() != null && session.bot().mannequin() != null) {
+                        session.bot().applyKit(template);
                     }
                     PracticeMainGui.open(module, p);
                 }, player), 4, 5);
@@ -137,14 +137,20 @@ public final class BotInventoryEditorGui extends GuiScreen {
         });
     }
 
+    static boolean isForbiddenTemplateAction(InventoryAction action, ClickType click) {
+        return action == InventoryAction.MOVE_TO_OTHER_INVENTORY
+                || action == InventoryAction.HOTBAR_SWAP
+                || action == InventoryAction.HOTBAR_MOVE_AND_READD
+                || action == InventoryAction.COLLECT_TO_CURSOR
+                || click == ClickType.SWAP_OFFHAND;
+    }
+
     private void onTopClick(InventoryClickEvent event) {
         int raw = event.getRawSlot();
         if (raw < 0 || raw >= BotSettings.KIT_SLOTS) {
             return;
         }
-        if (event.getAction() == org.bukkit.event.inventory.InventoryAction.MOVE_TO_OTHER_INVENTORY
-                || event.getAction() == org.bukkit.event.inventory.InventoryAction.HOTBAR_SWAP
-                || event.getClick() == org.bukkit.event.inventory.ClickType.SWAP_OFFHAND) {
+        if (isForbiddenTemplateAction(event.getAction(), event.getClick())) {
             event.setCancelled(true);
             return;
         }

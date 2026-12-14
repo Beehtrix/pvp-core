@@ -6,10 +6,11 @@ import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.EnderCrystal;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TNTPrimed;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.plugin.Plugin;
 import org.pvpcore.features.practice.gui.BotInventoryMapping;
 import org.pvpcore.features.practice.model.BotSettings;
@@ -20,31 +21,37 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Wrapper around the NMS fake player. The NMS handle stays an {@code Object};
- * every NMS access goes through {@link BotNmsBridge}. Server thread only.
+ * Wrapper around a Paper {@link Mannequin}. Holds the disjoint reserve plus
+ * tracked shield/regen/totem state. Server thread only.
  */
 public final class PracticeBot {
 
+    /** Vanilla block-delay ticks before a raised shield blocks (nudge value is 1). */
+    public static final int SHIELD_BLOCK_DELAY_TICKS = 5;
+
     private final UUID uuid;
     private final int entityId;
-    private final Player bukkit;
+    private final UUID entityUuid;
+    private final Mannequin mannequin;
     private final Location spawnAnchor;
     private final AtomicBoolean respawning = new AtomicBoolean();
-    private Object handle;
-    private BotNmsBridge bridge;
+    private ItemStack[] reserve = new ItemStack[BotInventoryMapping.RESERVE_SLOTS];
+    private MannequinBotBridge bridge;
     private BotSettings settings;
     private UUID ownerId;
     private Plugin plugin;
-    private long stunnedUntilTick;
+    private long shieldDisabledUntilTick;
+    private long nextRegenTick;
     private long lastDamageMs;
     private long lastRegearMs;
     private boolean shieldRaised;
-    private long shieldRaisedAtTick = -1;
 
-    public PracticeBot(UUID uuid, int entityId, Player bukkit, Location spawnAnchor) {
+    public PracticeBot(UUID uuid, int entityId, UUID entityUuid, Mannequin mannequin,
+                       Location spawnAnchor) {
         this.uuid = uuid;
         this.entityId = entityId;
-        this.bukkit = bukkit;
+        this.entityUuid = entityUuid;
+        this.mannequin = mannequin;
         this.spawnAnchor = spawnAnchor == null ? null : spawnAnchor.clone();
     }
 
@@ -52,8 +59,7 @@ public final class PracticeBot {
 
     /**
      * Stable identity for an owner's bot: the same owner/slot gets the same UUID
-     * on every spawn, so auth plugins and player-list bookkeeping see one player,
-     * not a new one each time.
+     * on every spawn, for GUI/session bookkeeping only.
      */
     public static UUID uuidFor(UUID ownerId, int gridSlot) {
         String seed = "practice:" + ownerId + ":" + gridSlot;
@@ -62,16 +68,14 @@ public final class PracticeBot {
 
     public int entityId() { return entityId; }
 
-    public Player bukkit() { return bukkit; }
+    /** The mannequin's own UUID (random per spawn), captured at construction. */
+    public UUID entityUuid() { return entityUuid; }
+
+    public Mannequin mannequin() { return mannequin; }
 
     public Location spawnAnchor() { return spawnAnchor == null ? null : spawnAnchor.clone(); }
 
-    /** The NMS {@code ServerPlayer}; typed as Object so no NMS type leaks out. */
-    public Object handle() { return handle; }
-
-    public void setHandle(Object handle) { this.handle = handle; }
-
-    public void setBridge(BotNmsBridge bridge) { this.bridge = bridge; }
+    public void setBridge(MannequinBotBridge bridge) { this.bridge = bridge; }
 
     public void setSettings(BotSettings settings) { this.settings = settings; }
 
@@ -79,38 +83,38 @@ public final class PracticeBot {
 
     public void setPlugin(Plugin plugin) { this.plugin = plugin; }
 
-    /** Re-broadcasts equipment to the owner (vanilla never syncs a fake player). */
-    public void refreshEquipment() {
-        if (bridge != null) {
-            bridge.broadcastEquipment(this);
+    /** Defensive copy of the 35-slot reserve (equipment slots are never stored here). */
+    public ItemStack[] reserve() {
+        ItemStack[] copy = new ItemStack[reserve.length];
+        for (int i = 0; i < reserve.length; i++) {
+            copy[i] = reserve[i] == null ? null : reserve[i].clone();
         }
+        return copy;
+    }
+
+    /** Splits a 41-slot kit template into the reserve plus mannequin equipment. */
+    public void applyKit(ItemStack[] template41) {
+        reserve = BotInventoryMapping.reserveOf(template41);
+        if (mannequin != null) {
+            BotInventoryMapping.applyToEquipment(mannequin.getEquipment(), template41);
+        }
+    }
+
+    /** No-op: vanilla syncs equipment for a real mannequin. */
+    public void refreshEquipment() {
     }
 
     /** Faces the nearest threat, keeps the shield up and runs the defensive behaviors. */
     public void tick() {
-        if (bukkit == null || !bukkit.isValid() || bridge == null || !bridge.isAvailable()) {
+        if (mannequin == null || !mannequin.isValid()) {
             return;
         }
-        // Spawn-transient: creative-default gamemode sync can (re)set invulnerable
-        // shortly after spawn; the bot must never be invulnerable.
-        if (bukkit.isInvulnerable()) {
-            bukkit.setInvulnerable(false);
-        }
         faceNearestThreat();
-        boolean stunned = Bukkit.getCurrentTick() < stunnedUntilTick;
-        boolean shield = settings != null && settings.isAutoShield() && hasShield();
-        setShieldRaised(shield && !stunned);
-        // Once per raise, 5 ticks in: fake-player useItemRemaining never decrements,
-        // so nudge it back by the block delay to let isBlocking() engage.
-        if (shieldRaised && shieldRaisedAtTick >= 0
-                && Bukkit.getCurrentTick() - shieldRaisedAtTick >= 5 && !bukkit.isBlocking()) {
-            try {
-                bukkit.setActiveItemRemainingTime(
-                        Math.max(0, bukkit.getActiveItemRemainingTime() - 5));
-            } catch (Throwable ignored) {
-                // No logger in this class; fail-soft - shield just won't block this raise.
-            }
-            shieldRaisedAtTick = -1;
+        boolean desired = settings != null && settings.isAutoShield() && hasShield()
+                && !isShieldStunned();
+        setShieldRaised(desired);
+        if (shieldRaised && bridge != null) {
+            bridge.nudgeActiveItem(this);
         }
         if (settings != null) {
             applyRegen();
@@ -120,7 +124,7 @@ public final class PracticeBot {
     }
 
     private void faceNearestThreat() {
-        Location botLocation = bukkit.getLocation();
+        Location botLocation = mannequin.getLocation();
         Player owner = ownerId == null ? null : Bukkit.getPlayer(ownerId);
         List<Location> explosives = new ArrayList<>();
         for (Entity entity : botLocation.getWorld().getNearbyEntities(botLocation, 6, 6, 6)) {
@@ -134,19 +138,25 @@ public final class PracticeBot {
             double dx = threat.getX() - botLocation.getX();
             double dz = threat.getZ() - botLocation.getZ();
             float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-            bukkit.setRotation(yaw, 0f);
-            bridge.setHeadRotation(this, yaw);
+            mannequin.setRotation(yaw, 0f);
+            if (bridge != null) {
+                bridge.setHeadRotation(this, yaw);
+            }
         }
     }
 
     private void applyRegen() {
-        int food = BotDecisions.foodLevel(settings.isNaturalRegen());
-        bukkit.setFoodLevel(food);
-        bukkit.setSaturation(settings.isNaturalRegen() ? 20f : 0f);
+        long now = Bukkit.getCurrentTick();
+        double maxHealth = mannequin.getMaxHealth();
+        if (BotDecisions.regenDue(settings.isNaturalRegen(), mannequin.getHealth(),
+                maxHealth, now, nextRegenTick)) {
+            mannequin.setHealth(Math.min(maxHealth, mannequin.getHealth() + 1));
+            nextRegenTick = now + BotDecisions.REGEN_PERIOD_TICKS;
+        }
     }
 
     private void applyKnockback() {
-        var attribute = bukkit.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
+        var attribute = mannequin.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
         if (attribute != null) {
             attribute.setBaseValue(settings.isKnockbackEnabled() ? 0.0 : 1.0);
         }
@@ -157,10 +167,9 @@ public final class PracticeBot {
         if (now - lastRegearMs < 1000) {
             return;
         }
-        if (BotDecisions.shouldRegear(settings.getRegearMode(), bukkit.getHealth(),
+        if (BotDecisions.shouldRegear(settings.getRegearMode(), mannequin.getHealth(),
                 settings.getRegearHealthThreshold(), now - lastDamageMs)) {
-            BotInventoryMapping.applyKit(bukkit.getInventory(), settings.kitContents());
-            refreshEquipment();
+            applyKit(settings.kitContents());
             lastRegearMs = now;
         }
     }
@@ -170,56 +179,41 @@ public final class PracticeBot {
         lastDamageMs = System.currentTimeMillis();
     }
 
-    /** Refills a totem after a pop, delayed by the configured ping. */
-    public void onTotemPop() {
+    /** Refills the popped hand after a totem pop, delayed by the configured ping (at least 1 tick; see BotDecisions). */
+    public void onTotemPop(EquipmentSlot hand) {
         if (settings == null || !settings.isAutoTotem()) {
             return;
         }
-        int delay = (int) BotReactionScheduler.delayTicks(settings.getPingMs());
-        if (delay <= 0) {
-            refillTotem();
-            return;
-        }
+        int delay = (int) BotDecisions.totemRefillDelayTicks(settings.getPingMs());
         Plugin owner = plugin;
         if (owner != null) {
-            Bukkit.getScheduler().runTaskLater(owner, this::refillTotem, delay);
+            Bukkit.getScheduler().runTaskLater(owner, () -> refillTotem(hand), delay);
         }
-    }
-
-    private void refillTotem() {
-        if (bukkit == null || !bukkit.isValid()) {
-            return;
-        }
-        PlayerInventory inventory = bukkit.getInventory();
-        int source = BotDecisions.totemSourceSlot(inventory);
-        if (source == BotDecisions.NO_TOTEM) {
-            return;
-        }
-        ItemStack stack = inventory.getItem(source);
-        if (stack == null || stack.getType() != Material.TOTEM_OF_UNDYING) {
-            return;
-        }
-        ItemStack one = stack.clone();
-        one.setAmount(1);
-        stack.setAmount(stack.getAmount() - 1);
-        if (stack.getAmount() <= 0) {
-            inventory.setItem(source, null);
-        } else {
-            inventory.setItem(source, stack);
-        }
-        if (BotDecisions.totemGoesToOffhand(settings.isAutoShield())) {
-            inventory.setItemInOffHand(one);
-        } else {
-            inventory.setItemInMainHand(one);
-        }
-        refreshEquipment();
     }
 
     /**
-     * Raises/lowers the shield only on a state change. startUsingItem must not be
-     * re-called while raised: vanilla needs 5 held ticks before blocking engages
-     * (BlocksAttacks.blockDelayTicks) and each restart resets that timer, so
-     * per-tick re-raising would leave isBlocking() permanently false.
+     * Pulls one totem from the reserve into the popped hand. Vanilla already
+     * consumed the popped totem from equipment, so this is the single decrement.
+     */
+    private boolean refillTotem(EquipmentSlot hand) {
+        if (mannequin == null || !mannequin.isValid() || hand == null) {
+            return false;
+        }
+        var equipment = mannequin.getEquipment();
+        if (equipment == null) {
+            return false;
+        }
+        if (BotDecisions.takeTotemFromReserve(reserve) == BotDecisions.NO_TOTEM) {
+            return false;
+        }
+        equipment.setItem(hand, new ItemStack(Material.TOTEM_OF_UNDYING, 1));
+        return true;
+    }
+
+    /**
+     * Raises/lowers the shield only on a state change; startUsingItem must not be
+     * re-called while raised (it would restart the block-delay timer). The per-tick
+     * nudge in {@link #tick()} keeps blocking engaged instead.
      */
     private void setShieldRaised(boolean desired) {
         if (desired == shieldRaised) {
@@ -229,21 +223,33 @@ public final class PracticeBot {
         if (bridge != null) {
             bridge.setUsingShield(this, desired);
         }
-        // Fake-player tick never decrements useItemRemaining (verified live 26.3), so
-        // held ticks never reach vanilla's 5-tick block delay; tick() nudges the
-        // remaining time once per raise instead (timestamp = raise tick, -1 = done).
-        shieldRaisedAtTick = desired ? Bukkit.getCurrentTick() : -1;
     }
 
-    /** Called when an axe breaks the shield: lower it and start the configured cooldown. */
+    /** Tracked raise state; {@code isBlocking()} does not exist at the 1.21.11 floor. */
+    public boolean isBlockingTracked() {
+        return shieldRaised;
+    }
+
+    /**
+     * Called when an axe breaks the shield: lower it and start the configured
+     * cooldown. A hit while already stunned never extends the expiry.
+     */
     public void onShieldStunned() {
+        long now = Bukkit.getCurrentTick();
+        if (now < shieldDisabledUntilTick) {
+            return;
+        }
         setShieldRaised(false);
         double seconds = settings == null ? 0 : settings.getShieldCooldownSeconds();
-        stunnedUntilTick = Bukkit.getCurrentTick() + Math.round(seconds * 20);
+        shieldDisabledUntilTick = BotDecisions.shieldDisabledUntilTick(now, seconds);
     }
 
     public boolean isShieldStunned() {
-        return Bukkit.getCurrentTick() < stunnedUntilTick;
+        return Bukkit.getCurrentTick() < shieldDisabledUntilTick;
+    }
+
+    public long shieldDisabledUntilTick() {
+        return shieldDisabledUntilTick;
     }
 
     /** Atomic guard: a same-tick burst of lethal damage can never spawn duplicates. */
@@ -256,11 +262,14 @@ public final class PracticeBot {
     }
 
     private boolean hasShield() {
-        if (bukkit == null) {
+        if (mannequin == null || mannequin.getEquipment() == null) {
             return false;
         }
-        return bukkit.getInventory().getItemInOffHand().getType() == Material.SHIELD
-                || bukkit.getInventory().getItemInMainHand().getType() == Material.SHIELD;
+        var equipment = mannequin.getEquipment();
+        ItemStack offhand = equipment.getItemInOffHand();
+        ItemStack mainhand = equipment.getItemInMainHand();
+        return (offhand != null && offhand.getType() == Material.SHIELD)
+                || (mainhand != null && mainhand.getType() == Material.SHIELD);
     }
 
     public void destroy() {
