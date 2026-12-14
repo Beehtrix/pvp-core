@@ -5,7 +5,7 @@ import org.bukkit.Location;
 import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.block.data.BlockData;
+import org.bukkit.block.BlockState;
 import org.bukkit.entity.EnderCrystal;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -27,7 +27,6 @@ import org.bukkit.event.block.BlockFertilizeEvent;
 import org.bukkit.event.block.BlockGrowEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.event.block.EntityBlockFormEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.world.StructureGrowEvent;
@@ -84,7 +83,7 @@ public final class PracticeListener implements Listener {
         manager.endSession(event.getEntity().getUniqueId(), EndReason.DEATH);
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onBotEntityDeath(org.bukkit.event.entity.EntityDeathEvent event) {
         PracticeBot bot = manager.botByEntityUuid(event.getEntity().getUniqueId());
         if (bot == null) {
@@ -230,133 +229,139 @@ public final class PracticeListener implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onPlace(BlockPlaceEvent event) {
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPlaceGuard(BlockPlaceEvent event) {
         if (!config.allowBlockChanges() && isArenaBlock(event.getBlock())) {
             event.setCancelled(true);
-            return;
         }
-        record(event.getBlock(), event.getBlockReplacedState().getBlockData());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBreakGuard(BlockBreakEvent event) {
+        if (!config.allowBlockChanges() && isArenaBlock(event.getBlock())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlace(BlockPlaceEvent event) {
+        recordReplaced(event.getBlock(), event.getBlockReplacedState());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent event) {
-        if (!config.allowBlockChanges() && isArenaBlock(event.getBlock())) {
-            event.setCancelled(true);
-            return;
-        }
-        record(event.getBlock(), event.getBlock().getBlockData());
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onFromTo(BlockFromToEvent event) {
-        record(event.getToBlock(), event.getToBlock().getBlockData());
+        record(event.getToBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onIgnite(BlockIgniteEvent event) {
-        record(event.getBlock(), event.getBlock().getBlockData());
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onFade(BlockFadeEvent event) {
-        record(event.getBlock(), event.getBlock().getBlockData());
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onForm(BlockFormEvent event) {
-        record(event.getBlock(), event.getBlock().getBlockData());
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBurn(BlockBurnEvent event) {
-        record(event.getBlock(), event.getBlock().getBlockData());
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onSpread(BlockSpreadEvent event) {
-        record(event.getBlock(), event.getBlock().getBlockData());
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onChangeBlock(EntityChangeBlockEvent event) {
-        record(event.getBlock(), event.getBlock().getBlockData().clone());
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onGrow(BlockGrowEvent event) {
-        record(event.getBlock(), event.getBlock().getBlockData().clone());
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onFertilize(BlockFertilizeEvent event) {
-        record(event.getBlock(), event.getBlock().getBlockData().clone());
+        record(event.getBlock());
         for (org.bukkit.block.BlockState state : event.getBlocks()) {
-            Block block = state.getBlock();
-            record(block, block.getBlockData().clone());
+            record(state.getBlock());
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onStructureGrow(StructureGrowEvent event) {
         if (event.getLocation() != null) {
-            Block block = event.getLocation().getBlock();
-            record(block, block.getBlockData().clone());
+            record(event.getLocation().getBlock());
         }
         for (org.bukkit.block.BlockState state : event.getBlocks()) {
-            Block block = state.getBlock();
-            record(block, block.getBlockData().clone());
+            record(state.getBlock());
         }
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onEntityBlockForm(EntityBlockFormEvent event) {
-        record(event.getBlock(), event.getBlock().getBlockData().clone());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPistonExtend(BlockPistonExtendEvent event) {
         for (Block block : event.getBlocks()) {
-            record(block, block.getBlockData());
-            record(block.getRelative(event.getDirection()), block.getRelative(event.getDirection()).getBlockData());
+            record(block);
+            record(block.getRelative(event.getDirection()));
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPistonRetract(BlockPistonRetractEvent event) {
         for (Block block : event.getBlocks()) {
-            record(block, block.getBlockData());
-            record(block.getRelative(event.getDirection()), block.getRelative(event.getDirection()).getBlockData());
+            record(block);
+            record(block.getRelative(event.getDirection()));
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBucketEmpty(PlayerBucketEmptyEvent event) {
-        record(event.getBlock(), event.getBlock().getBlockData());
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBucketFill(PlayerBucketFillEvent event) {
-        record(event.getBlock(), event.getBlock().getBlockData());
+        record(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityExplodeGuard(EntityExplodeEvent event) {
+        if (!config.localAllowExplosions() && nearLocalBot(event.getLocation())) {
+            event.blockList().clear();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onBlockExplodeGuard(BlockExplodeEvent event) {
+        if (!config.localAllowExplosions() && nearLocalBot(event.getBlock().getLocation())) {
+            event.blockList().clear();
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
-        handleExplosion(event.blockList(), event.getLocation());
+        for (Block block : event.blockList()) {
+            record(block);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent event) {
-        handleExplosion(event.blockList(), event.getBlock().getLocation());
-    }
-
-    private void handleExplosion(java.util.List<Block> blocks, Location center) {
-        if (!config.localAllowExplosions() && nearLocalBot(center)) {
-            blocks.clear();
-            return;
-        }
-        for (Block block : blocks) {
-            record(block, block.getBlockData());
+        for (Block block : event.blockList()) {
+            record(block);
         }
     }
 
@@ -374,10 +379,34 @@ public final class PracticeListener implements Listener {
         return false;
     }
 
-    private void record(Block block, BlockData previous) {
+    /** Resolves arena membership first: {@code getState(true)} is a full NBT snapshot, so it must
+     * only be paid for blocks inside a practice arena. */
+    private void record(Block block) {
+        if (block == null) {
+            return;
+        }
         PracticeSession session = sessionAt(block.getLocation());
         if (session != null) {
-            session.recordOriginalBlock(block, previous);
+            record(session, block, block.getState(true));
+        }
+    }
+
+    /** Place events already carry the replaced state; no extra snapshot needed. */
+    private void recordReplaced(Block block, BlockState replaced) {
+        if (block == null || replaced == null) {
+            return;
+        }
+        PracticeSession session = sessionAt(block.getLocation());
+        if (session != null) {
+            record(session, block, replaced);
+        }
+    }
+
+    private void record(PracticeSession session, Block block, BlockState previous) {
+        if (!session.recordOriginalBlock(block, previous) && !session.journalFullWarned()) {
+            session.setJournalFullWarned(true);
+            manager.plugin().getLogger().warning("practice: block journal cap reached for session of "
+                    + session.ownerId() + "; further block changes will not be restored");
         }
     }
 
@@ -386,11 +415,6 @@ public final class PracticeListener implements Listener {
     }
 
     private PracticeSession sessionAt(Location location) {
-        for (PracticeSession session : manager.sessions()) {
-            if (session.arenaCenter() != null && dimension.isWithinArenaBounds(session, location)) {
-                return session;
-            }
-        }
-        return null;
+        return manager.sessionAt(location);
     }
 }
