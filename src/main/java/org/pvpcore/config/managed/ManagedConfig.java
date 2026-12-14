@@ -20,7 +20,8 @@ import java.util.logging.Logger;
  * - Missing file: copied from the bundled template, then loaded.
  * - Unreadable file: never written. Defaults are returned with status CORRUPT, and the
  *   caller keeps its previous values on reload.
- * - Newer version than this build: read as-is, never written.
+ * - Newer version than this build: decoded for enable-time defaults and a warning, never
+ *   written; on reload the previous settings are kept.
  * - Older version: migrated on the user's own keys. The file is rewritten only when the
  *   patch succeeds; a refused patch keeps the original and warns.
  * - Missing keys: filled from the bundled template, with the template's comments.
@@ -35,7 +36,10 @@ public final class ManagedConfig<T> {
 
         /** True when the caller should keep what it already had. */
         public boolean keepPrevious() {
-            return status == Status.CORRUPT || status == Status.MIGRATION_FAILED;
+            // A newer schema may define keys this build reads differently, so adopting its
+            // values after a downgrade must not happen silently either.
+            return status == Status.CORRUPT || status == Status.MIGRATION_FAILED
+                    || status == Status.NEWER_VERSION;
         }
 
         public void report(Logger logger, String id) {

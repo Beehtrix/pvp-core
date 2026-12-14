@@ -128,6 +128,22 @@ class WorldGenConfigCodecTest {
     }
 
     @Test
+    void nonStringExpectedWorldsAreSkippedWithWarning() throws IOException {
+        ConfigDiagnostics d = new ConfigDiagnostics();
+        assertEquals(java.util.Set.of("arena-a"),
+                decode("expected-worlds: [arena-a, 123, true]\n", d).snapshot().expectedWorlds());
+        assertEquals(2, d.warnings().stream()
+                .filter(w -> w.startsWith("expected-worlds")).count(), d.warnings().toString());
+    }
+
+    @Test
+    void fractionalDayTimeFallsBackWithWarning() throws IOException {
+        ConfigDiagnostics d = new ConfigDiagnostics();
+        assertEquals(6000L, decode("day-time: 6000.75\n", d).snapshot().dayTime());
+        assertTrue(d.warnings().stream().anyMatch(w -> w.startsWith("day-time")), d.warnings().toString());
+    }
+
+    @Test
     void expectedWorldsBlanksDropped() throws IOException {
         ConfigDiagnostics d = new ConfigDiagnostics();
         assertEquals(java.util.Set.of("arena-a", "arena-b"),
