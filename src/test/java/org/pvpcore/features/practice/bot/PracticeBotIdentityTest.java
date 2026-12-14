@@ -21,4 +21,12 @@ class PracticeBotIdentityTest {
     void shieldBlockDelayConstantIsFiveTicks() {
         assertEquals(5, PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
     }
+
+    @Test
+    void shieldSustainRemainingDerivesFromMaxUseMinusDelay() {
+        assertEquals(72000, MannequinBotBridge.SHIELD_MAX_USE_TICKS);
+        assertEquals(MannequinBotBridge.SHIELD_MAX_USE_TICKS - PracticeBot.SHIELD_BLOCK_DELAY_TICKS,
+                MannequinBotBridge.NUDGE_REMAINING_TICKS);
+        assertEquals(71995, MannequinBotBridge.NUDGE_REMAINING_TICKS);
+    }
 }
