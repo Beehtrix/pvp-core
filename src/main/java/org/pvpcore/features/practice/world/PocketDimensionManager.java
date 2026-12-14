@@ -173,6 +173,11 @@ public final class PocketDimensionManager {
                 if (!originals.containsKey(key)) { // first build only: never re-snapshot on reset-rebuild
                     originals.put(key, block.getState(true));
                 }
+                // Snapshot is taken above; clear a live container so the overwrite
+                // drops nothing (contents survive only in the snapshot).
+                if (block.getState() instanceof org.bukkit.block.Container container) {
+                    container.getInventory().clear();
+                }
                 block.setBlockData(config.platformMaterial().createBlockData(), false);
             }
         }

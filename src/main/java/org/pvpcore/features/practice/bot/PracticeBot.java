@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class PracticeBot {
 
-    /** Vanilla block-delay ticks before a raised shield blocks (nudge value is 1). */
+    /** Vanilla block-delay ticks before a raised shield blocks. */
     public static final int SHIELD_BLOCK_DELAY_TICKS = 5;
 
     private final UUID uuid;
