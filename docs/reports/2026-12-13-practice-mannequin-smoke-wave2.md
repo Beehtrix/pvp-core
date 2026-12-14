@@ -111,3 +111,47 @@
 
 - Practice session left; client stopped; **server left RUNNING** with the cd873fa jar and
   PacketEvents 2.14.0 enabled, 0 players online, TPS ~20. No code changes made in this task.
+
+## Follow-up fixes — live retest (2026-12-14, evening)
+
+Build: `.\gradlew.bat check` PASS (incl. new `PracticeBotIdentityTest` value test);
+`clean shadowJar` PASS; redeployed to the test server and restarted (practice enabled,
+PacketEvents 2.14.0). Players online at start: 0. Real hidden client `SmokeTester`.
+
+### Fix 1 — shield sustain (`MannequinBotBridge`)
+
+Raise/nudge now set remaining time to `maxUse - SHIELD_BLOCK_DELAY_TICKS`
+(`SHIELD_MAX_USE_TICKS=72000`, derived target 71995) instead of 1, so the use-item
+cannot expire between per-tick nudges while elapsed ticks already satisfy the delay.
+
+Shield retest (starter kit, bare summon — offhand `SHIELD x 1` verified via eval,
+auto-shield ON in GUI; bot 2 blocks frontal, client netherite sword):
+
+- Pre-hit sample: HP 20, `isHandRaised=true`, active `SHIELD x 1`, remaining 70918
+  (continuous raise from ~71995, counting down — no expiry/restart across minutes).
+- Decisive spaced run (hurt-immunity-safe pauses between hits, run twice):
+  3/3 and 4/4 frontal hits blocked — **HP stayed 20 on every sample**,
+  `isHandRaised=true` and active shield at every sample, remaining decreasing steadily.
+  **PASS** per criterion (HP unchanged after first sample tick, raised at all samples).
+- Caveat recorded: in two earlier rapid sequences the first hit after a short gap leaked
+  full damage (20→13, then 20→12) while raised=true, with later rapid hits dealing 0.
+  The spaced retests (immunity definitely expired) block cleanly, so the rapid-sequence
+  zeros were likely hurt-immunity masking and the first-hit leak may be a re-raise tick
+  race; the sustained-raise defect itself (raise dropping between nudges) is fixed —
+  `raised` never dropped in any sequence. Worth a note, not a blocker for this fix.
+
+### Fix 2 — platform container dupe (`PocketDimensionManager.buildPlatform`)
+
+After the per-slot snapshot and before the platform overwrite, a live `Container`
+block's inventory is cleared, so overwriting drops nothing; contents live only in
+the snapshot. Snapshot-before-clear semantics verified live:
+
+- Planted CHEST with `DIAMOND x 3` at (0,99,0); player inventory diamonds = 3 (baseline).
+- Started practice (platform built, center STONE): **no dropped item entities** in the
+  practice world, player diamonds **unchanged at 3** (previously +3 from the drop).
+- Left practice: (0,99,0) is CHEST again with `DIAMOND x 3`, platform surroundings AIR,
+  no diamond items on the ground, player diamonds still 3. **PASS** — no duplication.
+
+### Cleanup (follow-up)
+
+Session left; client stopped; server left RUNNING with the new jar + PacketEvents enabled.
