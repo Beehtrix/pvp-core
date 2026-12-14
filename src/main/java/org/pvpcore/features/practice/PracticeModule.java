@@ -75,21 +75,40 @@ public final class PracticeModule implements PvPCoreModule {
             if (combatManager != null) {
                 combatManager.setTagVeto((a, b) -> manager.isBotEntity(a) || manager.isBotEntity(b));
             }
-            if (plugin.getServer().getPluginManager().isPluginEnabled("PacketEvents")) {
-                try {
-                    pingListener = BotPingPacketListener.start(manager);
-                    manager.setSessionEndHook(ownerId -> {
-                        if (pingListener instanceof BotPingPacketListener ping) {
-                            ping.clearOwner(ownerId);
-                        }
-                    });
-                } catch (Throwable failure) {
-                    plugin.getLogger().warning("practice: packet-delay listener unavailable: "
-                            + failure.getMessage());
-                }
+            // pvp-core may enable before PacketEvents; deferring to the next tick
+            // (after the enable phase) lets the late-loading probe succeed.
+            if (plugin.getServer().getPluginManager().getPlugin("PacketEvents") != null) {
+                plugin.getServer().getScheduler().runTask(plugin, this::tryStartPingListener);
             }
         }
         plugin.getLogger().info("practice: " + (available() ? "enabled" : "disabled in config") + ".");
+    }
+
+    /**
+     * Starts the ping listener if PacketEvents is enabled by now. No-op when
+     * already started, when this instance was disabled (stale scheduled task),
+     * or when PacketEvents is absent/not yet enabled.
+     */
+    boolean tryStartPingListener() {
+        if (pingListener != null || manager == null || config == null || !config.enabled()) {
+            return false;
+        }
+        if (!plugin.getServer().getPluginManager().isPluginEnabled("PacketEvents")) {
+            return false;
+        }
+        try {
+            pingListener = BotPingPacketListener.start(manager);
+            manager.setSessionEndHook(ownerId -> {
+                if (pingListener instanceof BotPingPacketListener ping) {
+                    ping.clearOwner(ownerId);
+                }
+            });
+            return true;
+        } catch (Throwable failure) {
+            plugin.getLogger().warning("practice: packet-delay listener unavailable: "
+                    + failure.getMessage());
+            return false;
+        }
     }
 
     @Override
