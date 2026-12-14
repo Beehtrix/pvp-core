@@ -4,6 +4,9 @@
 # /pvp-core profile <survival|practice|crystal> to switch server type, or
 # toggle individual mechanics. Existing installs keep their saved values.
 
+# Managed by PvPCore. Changing this number triggers a migration on startup.
+config-version: 1
+
 # Verbose logging for mechanics that support it (Faster Crystals, Shield Fixes, Shield Sync,
 # Legacy Projectiles, No Projectile Spread, Legacy Ender Pearls, and Consistent IPC).
 # Applies after /pvp-core reload or a restart.

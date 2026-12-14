@@ -2,7 +2,6 @@ package org.pvpcore.features.teleport.rtp;
 
 import org.bukkit.event.HandlerList;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.pvpcore.config.Messages;
 import org.pvpcore.features.teleport.TeleportModule;
 import org.pvpcore.features.teleport.TeleportService;
 
@@ -15,8 +14,6 @@ import java.util.List;
  * and disabled together with teleportation.
  */
 public final class RtpModule {
-
-    private static final String RESOURCE = "teleport/rtp.yml";
 
     private final JavaPlugin plugin;
     private final TeleportModule teleport;
@@ -133,46 +130,36 @@ public final class RtpModule {
     }
 
     public void updateSetting(String path, int value) {
-        org.bukkit.configuration.file.FileConfiguration yaml = org.pvpcore.config.Messages.readYaml(plugin, file, RESOURCE);
-        yaml.set(path, value);
-        try {
-            yaml.save(file);
-            reload(); // Refresh the in-memory settings
-        } catch (java.io.IOException e) {
-            plugin.getLogger().severe("Could not save rtp.yml: " + e.getMessage());
-        }
+        applyEdit(yaml -> yaml.set(path, value));
     }
 
     public void createRegion(String regionId, String worldName) {
-        org.bukkit.configuration.file.FileConfiguration yaml = Messages.readYaml(plugin, file, RESOURCE);
-        String path = "regions." + regionId;
-        yaml.set(path + ".world", worldName);
-        yaml.set(path + ".shape", "circle");
-        yaml.set(path + ".center", "border");
-        yaml.set(path + ".min-radius", 100);
-        yaml.set(path + ".max-radius", 8096);
-        yaml.set(path + ".vertical", "surface");
-        saveAndReload(yaml);
+        applyEdit(yaml -> {
+            String path = "regions." + regionId;
+            yaml.set(path + ".world", worldName);
+            yaml.set(path + ".shape", "circle");
+            yaml.set(path + ".center", "border");
+            yaml.set(path + ".min-radius", 100);
+            yaml.set(path + ".max-radius", 8096);
+            yaml.set(path + ".vertical", "surface");
+        });
     }
 
     public void updateRegionSetting(String regionId, String key, int value) {
-        org.bukkit.configuration.file.FileConfiguration yaml = Messages.readYaml(plugin, file, RESOURCE);
-        yaml.set("regions." + regionId + "." + key, value);
-        saveAndReload(yaml);
+        applyEdit(yaml -> yaml.set("regions." + regionId + "." + key, value));
     }
 
     public void deleteRegion(String regionId) {
-        org.bukkit.configuration.file.FileConfiguration yaml = Messages.readYaml(plugin, file, RESOURCE);
-        yaml.set("regions." + regionId, null);
-        saveAndReload(yaml);
+        applyEdit(yaml -> yaml.set("regions." + regionId, null));
     }
 
-    private void saveAndReload(org.bukkit.configuration.file.FileConfiguration yaml) {
+    /** Strict edit: a corrupt rtp.yml is reported and left untouched. */
+    private void applyEdit(java.util.function.Consumer<org.bukkit.configuration.file.YamlConfiguration> edit) {
         try {
-            yaml.save(file);
+            org.pvpcore.config.store.SafeYaml.update(file.toPath(), edit);
             reload();
         } catch (java.io.IOException e) {
-            plugin.getLogger().severe("Could not save rtp.yml: " + e.getMessage());
+            plugin.getLogger().severe("RTP settings were NOT changed: " + e.getMessage());
         }
     }
 }

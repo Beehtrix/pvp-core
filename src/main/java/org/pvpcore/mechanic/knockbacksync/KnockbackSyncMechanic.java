@@ -178,7 +178,7 @@ public final class KnockbackSyncMechanic implements Mechanic, Listener {
         if (plugin == null || active) {
             return;
         }
-        if (!plugin.coreConfig().isEnabled(id(), false)) {
+        if (!wantsEnabled(plugin.coreConfig(), defaultEnabled())) {
             return; // Stored config no longer wants this mechanic on.
         }
         Plugin kbSync = Bukkit.getPluginManager().getPlugin(PLUGIN_NAME);
@@ -186,10 +186,21 @@ public final class KnockbackSyncMechanic implements Mechanic, Listener {
             return;
         }
         active = true;
-        plugin.coreConfig().setEnabled(id(), true);
+        if (!plugin.coreConfig().setEnabled(id(), true)) {
+            plugin.getLogger().warning("Knockback Sync: mechanic is active for this session but the "
+                    + "enabled state could not be saved to config.yml.");
+        }
         plugin.getLogger().info(
                 "Knockback Sync hooked into external plugin ("
                         + kbSync.getPluginMeta().getVersion()
                         + ") after " + reason + ".");
+    }
+
+    /**
+     * Stored toggle, falling back to the registry default rather than a hardcoded value (B20),
+     * so changing {@link #defaultEnabled()} is enough.
+     */
+    boolean wantsEnabled(org.pvpcore.config.core.CoreConfig config, boolean registryDefault) {
+        return config.isEnabled(id(), registryDefault);
     }
 }

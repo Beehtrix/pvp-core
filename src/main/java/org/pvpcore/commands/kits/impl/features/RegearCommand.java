@@ -30,6 +30,7 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
+import org.pvpcore.config.core.CoreConfig;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 
@@ -117,6 +118,10 @@ public class RegearCommand implements CommandExecutor, Listener {
         return true;
     }
 
+    private boolean debugEnabled() {
+        return plugin instanceof org.bukkit.plugin.java.JavaPlugin javaPlugin && CoreConfig.isDebug(javaPlugin);
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void onShulkerPlace(BlockPlaceEvent event) {
         if (!(org.pvpcore.commands.kits.KitsCommands.activeKits() != null && org.pvpcore.commands.kits.KitsCommands.activeKits().isEnabled())) {
@@ -124,7 +129,7 @@ public class RegearCommand implements CommandExecutor, Listener {
         }
         ItemStack shulker = event.getItemInHand();
         String mode = regearMode(shulker);
-        if (plugin.getConfig().getBoolean("debug", false)) {
+        if (debugEnabled()) {
             ItemMeta meta = shulker.getItemMeta();
             String pdc = meta == null ? "no-meta" : String.valueOf(meta.getPersistentDataContainer().get(regearModeKey, PersistentDataType.STRING));
             plugin.getLogger().warning("[REGEAR-DEBUG] place item=" + shulker.getType() + " pdcMode=" + pdc + " resolvedMode=" + mode);
@@ -138,7 +143,7 @@ public class RegearCommand implements CommandExecutor, Listener {
         // The mode lives on the item, not a process-lifetime map: rejected placements cannot leave
         // stale state, and duplicate/lost shulkers behave exactly like the one that was handed out.
         boolean allowed = canRegear(player, true);
-        if (plugin.getConfig().getBoolean("debug", false) && !allowed) {
+        if (debugEnabled() && !allowed) {
             plugin.getLogger().warning("[REGEAR-DEBUG] placement rejected by eligibility checks (permission/last kit/elytra/damage cooldown)");
         }
         if (!allowed) {

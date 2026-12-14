@@ -33,7 +33,13 @@ class CombatEnforcementTest {
         for (int i = 0; i < keysAndValues.length; i += 2) {
             yaml.set((String) keysAndValues[i], keysAndValues[i + 1]);
         }
-        return CombatConfig.from(yaml, Logger.getLogger("test"));
+        try {
+            return new CombatConfigCodec().decode(
+                    org.pvpcore.config.managed.ConfigDocumentIO.parseText(yaml.saveToString()),
+                    new org.pvpcore.config.managed.ConfigDiagnostics());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     @Test

@@ -1,5 +1,8 @@
 # PvPCore teleportation. Applied on /pvp-core reload.
 
+# Managed by PvPCore. Changing this number triggers a migration on startup.
+config-version: 1
+
 # Set to false to disable every teleport command without unloading PvPCore.
 enabled: false
 

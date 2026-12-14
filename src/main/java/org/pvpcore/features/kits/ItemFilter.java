@@ -35,8 +35,8 @@ import java.util.*;
 
 /** Applies one configured policy to copied items, including stored enchants and nested contents. */
 public class ItemFilter {
-    /** why: legacy static whitelist cache retained for external/legacy compatibility; instance filtering uses current kit-room whitelist state. */
-    public static Set<String> whitelist = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Material names allowed when kit-room-only is on. Owned by this instance. */
+    private final Set<String> whitelist = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final int MAX_CONTAINER_DEPTH = 16; // why: recursion guard constant retained for nested container/bundle filtering safety.
 
     /**
@@ -61,7 +61,6 @@ public class ItemFilter {
                 context.config() == null ? null : context.config().getConfigurationSection("customize"));
         this.fallbackAllowOverLevelled = customize.allowOverLevelledEnchants();
         this.fallbackAllowIncompatible = customize.allowIncompatibleEnchants();
-        whitelist.clear();
     }
 
     /** Test seam for policy queries without a live plugin context; no static state is touched. */
@@ -371,11 +370,6 @@ public class ItemFilter {
     }
 
     public void clearWhitelist() { whitelist.clear(); }
-
-    /** why: static shutdown retained for module reload/disable lifecycle cleanup across singleton-style static state. */
-    public static void shutdown() {
-        if (whitelist != null) whitelist.clear();
-    }
 
     /** why: legacy context lookup helper retained to support static safety-check compatibility path. */
     private static KitsContext activeContext() {
