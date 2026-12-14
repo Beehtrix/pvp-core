@@ -101,7 +101,7 @@ public class ConfigMigrator {
         }
     }
 
-    private Map<String, Object> legacyMessages(YamlConfiguration old) throws IOException {
+    Map<String, Object> legacyMessages(YamlConfiguration old) throws IOException {
         Map<String, Object> messages = new LinkedHashMap<>();
         if (old.contains("prefix")) messages.put("prefix", string(old, "prefix"));
         for (String path : List.of("motd.message", "scheduled-broadcast.messages")) {

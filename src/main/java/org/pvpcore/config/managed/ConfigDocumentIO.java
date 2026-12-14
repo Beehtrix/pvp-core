@@ -94,7 +94,16 @@ public final class ConfigDocumentIO {
             ConfigurationNode defaultChild = entry.getValue();
             ConfigurationNode mine = target.node(entry.getKey());
             if (defaultChild.isMap()) {
-                changed |= mergeMissing(mine, defaultChild);
+                if (defaultChild.childrenMap().isEmpty()) {
+                    // An empty map default (e.g. "rules: {}") has no children to recurse into,
+                    // so it must be materialised explicitly or it never reaches the file.
+                    if (mine.virtual()) {
+                        setValue(mine, Map.of());
+                        changed = true;
+                    }
+                } else {
+                    changed |= mergeMissing(mine, defaultChild);
+                }
             } else if (mine.virtual()) {
                 setValue(mine, defaultChild.raw());
                 changed = true;
@@ -135,6 +144,18 @@ public final class ConfigDocumentIO {
     /** Sets a value at a dotted path, creating intermediate maps. Checked exceptions are wrapped. */
     public static void put(ConfigurationNode root, String dottedPath, Object value) {
         setValue(root.node((Object[]) dottedPath.split("\\.")), value);
+    }
+
+    /** Renders a node tree back to YAML text, in memory. */
+    public static String toText(ConfigurationNode root) throws IOException {
+        try {
+            return YamlConfigurationLoader.builder()
+                    .nodeStyle(NodeStyle.BLOCK)
+                    .indent(2)
+                    .buildAndSaveString(root);
+        } catch (Exception e) {
+            throw new IOException("could not render the config tree", e);
+        }
     }
 
     private static void moveAtomically(Path source, Path target) throws IOException {
