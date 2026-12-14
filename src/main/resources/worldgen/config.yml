@@ -1,6 +1,10 @@
 # Master switch for the PvP world generator and its world rules. Set false to
 # stop offering pvp-core:* generators for new worlds (existing worlds keep
 # generating new chunks with vanilla terrain from then on).
+
+# Managed by PvPCore. Changing this number triggers a migration on startup.
+config-version: 2
+
 enabled: false
 
 # Warn when one of these worlds loads without the PvPCore generator.

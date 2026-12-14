@@ -18,7 +18,6 @@ public final class ConfigUpdater {
                     List.of("customize.max-layers", "customize.allowed-banner-patterns")),
             new ConfigSpec("teleport/rtp.yml", List.of()),
             new ConfigSpec("rtp-gui.yml", List.of()),
-            new ConfigSpec("worldgen/config.yml", List.of()),
             new ConfigSpec("practice/config.yml", List.of())
     );
 

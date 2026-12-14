@@ -15,6 +15,7 @@ import org.pvpcore.config.profile.ServerProfile;
 import org.pvpcore.config.teleport.TeleportConfigCodec;
 import org.pvpcore.features.combat.CombatConfig;
 import org.pvpcore.features.combat.CombatConfigCodec;
+import org.pvpcore.features.worldgen.WorldGenConfigCodec;
 import org.pvpcore.features.teleport.TeleportSettings;
 import org.pvpcore.features.teleport.rtp.RtpSettings;
 import org.pvpcore.mechanic.Mechanic;
@@ -100,7 +101,10 @@ final class ProfileFeatureCommands {
                     ConfigDocumentIO.put(node, "enforcement.block-kit-actions", chosen.enforcementBlockKitActions());
                 },
                 ConfigDocumentIO.readBundledText(plugin, CombatConfig.RELATIVE_PATH)));
-        tx.edit(root.resolve("worldgen/config.yml"), yaml -> yaml.set("enabled", chosen.worldgenEnabled()));
+        tx.editText(root.resolve(WorldGenConfigCodec.RELATIVE_PATH), current -> WorldGenConfigCodec.MANAGED.patchText(
+                current,
+                node -> ConfigDocumentIO.put(node, "enabled", chosen.worldgenEnabled()),
+                ConfigDocumentIO.readBundledText(plugin, WorldGenConfigCodec.RELATIVE_PATH)));
         tx.edit(root.resolve("practice/config.yml"), yaml -> yaml.set("enabled", chosen.practiceEnabled()));
 
         try {
