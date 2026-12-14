@@ -33,16 +33,18 @@ import java.util.logging.Level;
  *
  * <p>This mechanic restores the old behaviour <em>exactly</em>, including the rounding
  * bug. Paper's {@link EntityKnockbackEvent} fires after vanilla applied the new
- * dampener, so the mechanic first recovers the original magnitude
- * ({@code current / (1.0 - 0.15 * level)}), then applies the 1.19.3 formula
+ * dampener, so the mechanic first recovers the original magnitude from the real
+ * {@code explosion_knockback_resistance} attribute value
+ * ({@code current / (1.0 - resistance)}; since 1.21 the attribute sums every armour
+ * piece and clamps to 1.0), then applies the 1.19.3 formula
  * ({@code original - (int)(original * level * 0.15)}) and writes the result back.
  * For typical explosion knockback this gives the full pre-1.19.4 launch (the bug);
  * for very large knockback from extremely close high-power explosions it matches
  * 1.19.3's integer subtraction exactly.</p>
  *
- * <p>Level 7 and above is skipped: the 1.19.4+ dampener is zero at that point, so the
- * original magnitude is unrecoverable from the event. In practice 1.19.3 also reduces
- * those to zero for all standard knockback values, so the difference is negligible.</p>
+ * <p>When the attribute reaches 1.0 (for example four Blast Protection IV pieces) the
+ * 1.19.4+ dampener is zero, so the original magnitude is unrecoverable and the event is
+ * left untouched. In practice 1.19.3 also reduces those to zero for standard knockback.</p>
  */
 public final class LegacyKnockbackMechanic implements Mechanic, Listener {
 
@@ -159,45 +161,63 @@ public final class LegacyKnockbackMechanic implements Mechanic, Listener {
         Vector current = event.getKnockback();
         double currentMagnitude = current.length();
         if (currentMagnitude < MIN_MAGNITUDE) {
-            // The dampener zeroed the knockback (level 7+), so the original is
+            // The dampener zeroed the knockback (resistance 1.0), so the original is
             // unrecoverable from the event. 1.19.3 also reduces this to ~0.
             return;
         }
 
-        double dampener = 1.0 - REDUCTION_PER_LEVEL * level;
-        if (dampener <= 0.0) {
-            // Defensive: for level 7+ the event should already be zero.
+        double legacyMagnitude = legacyMagnitude(
+                currentMagnitude, explosionKnockbackResistance(victim), level);
+        if (Double.isNaN(legacyMagnitude)) {
             if (debug) {
-                debug("Skipped " + victim.getName() + ": Blast Protection " + level
-                        + " dampens to zero; original unrecoverable.");
+                debug("Skipped " + victim.getName()
+                        + ": knockback resistance is 1.0; original unrecoverable.");
             }
             return;
         }
 
-        // Step 1: undo the 1.19.4+ multiplier to recover the original magnitude.
-        double originalMagnitude = currentMagnitude / dampener;
-
-        // Step 2: apply the 1.19.3 formula exactly, including its integer rounding.
-        int reduction = (int) (originalMagnitude * level * REDUCTION_PER_LEVEL);
-        double legacyMagnitude = Math.max(0.0, originalMagnitude - reduction);
-
-        // Step 3: preserve the direction and write the restored magnitude back.
+        // Preserve the direction and write the restored magnitude back.
         Vector legacy = current.clone().multiply(legacyMagnitude / currentMagnitude);
         event.setKnockback(legacy);
 
         if (debug) {
             debug("Restored " + victim.getName() + ": Blast Prot " + level
+                    + ", resistance " + format(explosionKnockbackResistance(victim))
                     + ", event " + format(currentMagnitude)
-                    + " -> original " + format(originalMagnitude)
-                    + " -> legacy " + format(legacyMagnitude)
-                    + " (subtracted " + reduction + ").");
+                    + " -> legacy " + format(legacyMagnitude) + ".");
         }
     }
 
     /**
-     * The highest Blast Protection level across all armour pieces. Vanilla only uses the
-     * maximum, not the sum, so four Blast Protection I pieces are the same as one
-     * Blast Protection I piece.
+     * Undoes the 1.19.4+ dampener and applies the 1.19.3 formula, including its integer
+     * rounding. The dampener in 26.4 is the summed, clamped attribute value, not the
+     * enchantment level, so recovery divides by {@code 1 - resistance}.
+     *
+     * @return the 1.19.3 magnitude, or {@code NaN} when resistance is 1.0 (unrecoverable)
+     */
+    static double legacyMagnitude(double currentMagnitude, double knockbackResistance, int level) {
+        double dampener = 1.0 - Math.clamp(knockbackResistance, 0.0, 1.0);
+        if (dampener <= 0.0) {
+            return Double.NaN;
+        }
+        double originalMagnitude = currentMagnitude / dampener;
+        int reduction = (int) (originalMagnitude * level * REDUCTION_PER_LEVEL);
+        return Math.max(0.0, originalMagnitude - reduction);
+    }
+
+    /**
+     * The real 26.4 dampener: Blast Protection contributes one attribute modifier per
+     * armour piece, the instance sums them, and the attribute clamps to [0, 1].
+     */
+    private static double explosionKnockbackResistance(LivingEntity entity) {
+        var instance = entity.getAttribute(org.bukkit.attribute.Attribute.EXPLOSION_KNOCKBACK_RESISTANCE);
+        return instance == null ? 0.0 : instance.getValue();
+    }
+
+    /**
+     * The highest Blast Protection level across all armour pieces, matching 1.19.3's
+     * {@code EnchantmentHelper.getExplosionProtection}. Only the legacy reduction step
+     * uses this; the dampener to undo comes from the attribute (see above).
      */
     private static int highestBlastProtectionLevel(LivingEntity entity) {
         EntityEquipment equipment = entity.getEquipment();
