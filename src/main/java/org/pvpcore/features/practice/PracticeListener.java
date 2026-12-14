@@ -245,101 +245,96 @@ public final class PracticeListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
-        record(event.getBlock(), event.getBlockReplacedState());
+        recordReplaced(event.getBlock(), event.getBlockReplacedState());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent event) {
-        record(event.getBlock(), event.getBlock().getState(true));
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onFromTo(BlockFromToEvent event) {
-        record(event.getToBlock(), event.getToBlock().getState(true));
+        record(event.getToBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onIgnite(BlockIgniteEvent event) {
-        record(event.getBlock(), event.getBlock().getState(true));
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onFade(BlockFadeEvent event) {
-        record(event.getBlock(), event.getBlock().getState(true));
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onForm(BlockFormEvent event) {
-        record(event.getBlock(), event.getBlock().getState(true));
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBurn(BlockBurnEvent event) {
-        record(event.getBlock(), event.getBlock().getState(true));
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onSpread(BlockSpreadEvent event) {
-        record(event.getBlock(), event.getBlock().getState(true));
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onChangeBlock(EntityChangeBlockEvent event) {
-        record(event.getBlock(), event.getBlock().getState(true));
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onGrow(BlockGrowEvent event) {
-        record(event.getBlock(), event.getBlock().getState(true));
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onFertilize(BlockFertilizeEvent event) {
-        record(event.getBlock(), event.getBlock().getState(true));
+        record(event.getBlock());
         for (org.bukkit.block.BlockState state : event.getBlocks()) {
-            Block block = state.getBlock();
-            record(block, block.getState(true));
+            record(state.getBlock());
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onStructureGrow(StructureGrowEvent event) {
         if (event.getLocation() != null) {
-            Block block = event.getLocation().getBlock();
-            record(block, block.getState(true));
+            record(event.getLocation().getBlock());
         }
         for (org.bukkit.block.BlockState state : event.getBlocks()) {
-            Block block = state.getBlock();
-            record(block, block.getState(true));
+            record(state.getBlock());
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPistonExtend(BlockPistonExtendEvent event) {
         for (Block block : event.getBlocks()) {
-            record(block, block.getState(true));
-            Block relative = block.getRelative(event.getDirection());
-            record(relative, relative.getState(true));
+            record(block);
+            record(block.getRelative(event.getDirection()));
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPistonRetract(BlockPistonRetractEvent event) {
         for (Block block : event.getBlocks()) {
-            record(block, block.getState(true));
-            Block relative = block.getRelative(event.getDirection());
-            record(relative, relative.getState(true));
+            record(block);
+            record(block.getRelative(event.getDirection()));
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBucketEmpty(PlayerBucketEmptyEvent event) {
-        record(event.getBlock(), event.getBlock().getState(true));
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBucketFill(PlayerBucketFillEvent event) {
-        record(event.getBlock(), event.getBlock().getState(true));
+        record(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -359,14 +354,14 @@ public final class PracticeListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEntityExplode(EntityExplodeEvent event) {
         for (Block block : event.blockList()) {
-            record(block, block.getState(true));
+            record(block);
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockExplode(BlockExplodeEvent event) {
         for (Block block : event.blockList()) {
-            record(block, block.getState(true));
+            record(block);
         }
     }
 
@@ -384,10 +379,31 @@ public final class PracticeListener implements Listener {
         return false;
     }
 
-    private void record(Block block, BlockState previous) {
+    /** Resolves arena membership first: {@code getState(true)} is a full NBT snapshot, so it must
+     * only be paid for blocks inside a practice arena. */
+    private void record(Block block) {
+        if (block == null) {
+            return;
+        }
         PracticeSession session = sessionAt(block.getLocation());
-        if (session != null && !session.recordOriginalBlock(block, previous)
-                && !session.journalFullWarned()) {
+        if (session != null) {
+            record(session, block, block.getState(true));
+        }
+    }
+
+    /** Place events already carry the replaced state; no extra snapshot needed. */
+    private void recordReplaced(Block block, BlockState replaced) {
+        if (block == null || replaced == null) {
+            return;
+        }
+        PracticeSession session = sessionAt(block.getLocation());
+        if (session != null) {
+            record(session, block, replaced);
+        }
+    }
+
+    private void record(PracticeSession session, Block block, BlockState previous) {
+        if (!session.recordOriginalBlock(block, previous) && !session.journalFullWarned()) {
             session.setJournalFullWarned(true);
             manager.plugin().getLogger().warning("practice: block journal cap reached for session of "
                     + session.ownerId() + "; further block changes will not be restored");

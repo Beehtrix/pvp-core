@@ -50,10 +50,11 @@ public final class PracticeSession {
     public PracticeBot bot() { return bot; }
     public void setBot(PracticeBot bot) { this.bot = bot; }
 
-    /** Journals the block's previous state; the first recorded state wins. False when at the cap. */
+    /** Journals the block's previous state; the first recorded state wins.
+     * @return false only when the journal is at capacity (null inputs are ignored, not a cap signal) */
     public boolean recordOriginalBlock(Block block, BlockState previous) {
         if (block == null || previous == null) {
-            return false;
+            return true; // nothing to journal; reserve false for the cap so callers can warn reliably
         }
         long key = packBlockPos(block.getX(), block.getY(), block.getZ());
         if (originalBlocks.containsKey(key)) {
@@ -77,6 +78,7 @@ public final class PracticeSession {
 
     public void clearRecordedBlocks() {
         originalBlocks.clear();
+        journalFullWarned = false;
     }
 
     public static long packBlockPos(int x, int y, int z) {

@@ -53,28 +53,33 @@ public final class PocketDimensionManager {
             boolean loaded = Bukkit.getWorld(config.worldName()) != null;
             boolean folderExists = Files.exists(folder);
             boolean marked = Files.exists(folder.resolve(MARKER));
-            // Ephemeral path: only a marked (plugin-owned) folder is ever deleted.
-            if (!loaded && folderExists && marked) {
-                deleteWorldFolder();
-            }
             if (loaded) {
+                // Adopt: a world we did not create is never marked, so it is never deletion-eligible.
                 world = Bukkit.getWorld(config.worldName());
                 if (!marked) {
                     plugin.getLogger().warning("practice: adopting already-loaded world "
                             + config.worldName() + " without marker (legacy world)");
                 }
+            } else if (folderExists && marked) {
+                // Ephemeral path: only a marked (plugin-owned) folder is ever deleted.
+                deleteWorldFolder();
+                world = createWorld();
+                writeMarker(folder); // recreated by us, so keep it ephemeral next startup too
             } else {
-                if (folderExists && !marked) {
+                if (folderExists) {
+                    // Adopt pre-existing unmarked folder: warn, and do NOT mark it (never delete it).
                     plugin.getLogger().warning("practice: adopting unmarked world folder "
                             + config.worldName() + " without deleting it");
                 }
                 world = createWorld();
+                if (!folderExists) {
+                    writeMarker(folder); // created by us: mark it as plugin-owned
+                }
             }
             if (world == null) {
                 plugin.getLogger().warning("practice: could not create world " + config.worldName());
                 return false;
             }
-            writeMarker(folder);
             world.setAutoSave(false);
             world.setKeepSpawnInMemory(false);
             world.setSpawnFlags(false, false);
@@ -164,8 +169,10 @@ public final class PocketDimensionManager {
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
                 Block block = world.getBlockAt(centerX + dx, y, dz);
-                originals.putIfAbsent(PracticeSession.packBlockPos(block.getX(), block.getY(), block.getZ()),
-                        block.getState(true));
+                long key = PracticeSession.packBlockPos(block.getX(), block.getY(), block.getZ());
+                if (!originals.containsKey(key)) { // first build only: never re-snapshot on reset-rebuild
+                    originals.put(key, block.getState(true));
+                }
                 block.setBlockData(config.platformMaterial().createBlockData(), false);
             }
         }

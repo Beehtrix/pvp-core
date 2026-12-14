@@ -87,7 +87,14 @@ public final class PracticeManager {
         if (old != null) {
             endSession(owner.getUniqueId(), EndReason.SWITCH);
         }
-        return start(owner, PracticeMode.VOID, returnLocation);
+        if (!start(owner, PracticeMode.VOID, returnLocation)) {
+            if (old != null) {
+                // The old session (and its arena) is gone: put the player somewhere safe.
+                owner.teleportAsync(returnLocation);
+            }
+            return false;
+        }
+        return true;
     }
 
     private boolean start(Player owner, PracticeMode mode, Location returnLocation) {
@@ -121,12 +128,19 @@ public final class PracticeManager {
             bySlot.put(slot, session);
             Location center = dimension.platformCenter(slot);
             session.setArenaCenter(center);
-            dimension.buildPlatform(slot);
-            owner.teleportAsync(center).thenAccept(ok -> Bukkit.getScheduler().runTask(plugin, () -> {
+            try {
+                dimension.buildPlatform(slot);
+            } catch (RuntimeException failure) {
+                plugin.getLogger().warning("practice: could not build arena platform: "
+                        + failure.getMessage());
+                endSession(owner.getUniqueId(), EndReason.TELEPORT);
+                return false;
+            }
+            owner.teleportAsync(center).whenComplete((ok, ex) -> Bukkit.getScheduler().runTask(plugin, () -> {
                 if (!owner.isOnline() || sessions.get(owner.getUniqueId()) != session) {
                     return;
                 }
-                if (!ok) {
+                if (ex != null || !Boolean.TRUE.equals(ok)) {
                     endSession(owner.getUniqueId(), EndReason.TELEPORT);
                     return;
                 }
@@ -195,8 +209,14 @@ public final class PracticeManager {
         if (returnOwner) {
             returning.add(ownerId);
             Location target = session.returnLocation();
-            player.teleportAsync(target).whenComplete((ok, ex) -> Bukkit.getScheduler().runTask(plugin,
-                    () -> returning.remove(ownerId)));
+            player.teleportAsync(target).whenComplete((ok, ex) -> Bukkit.getScheduler().runTask(plugin, () -> {
+                returning.remove(ownerId);
+                if (ex != null || !Boolean.TRUE.equals(ok)) {
+                    plugin.getLogger().warning("practice: could not return " + ownerId + " to " + target
+                            + (ex != null ? ": " + ex.getMessage() : "")
+                            + "; the player may be left in the practice world");
+                }
+            }));
             messages(player, "session-ended");
         }
     }
