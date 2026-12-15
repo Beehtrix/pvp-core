@@ -2,18 +2,27 @@ package org.pvpcore.features.practice.bot;
 
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.gui.BotInventoryMapping;
+import org.pvpcore.features.practice.model.BotSettings;
+import org.pvpcore.features.practice.model.PracticeSession;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PracticeBotSeamTest {
 
@@ -54,5 +63,35 @@ class PracticeBotSeamTest {
         body.rebind(replacement);                       // simulates a Citizens entity recreation
         assertEquals(replacement.getEntityId(), bot.entityId());
         assertEquals(replacement.getUniqueId(), bot.entityUuid());
+    }
+
+    @Test void bodyRecreationForgetsTheTrackedShieldRaise() {
+        Player player = server.addPlayer();
+        player.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        bot.setSettings(new BotSettings(PracticeConfig.from(new YamlConfiguration())));
+        List<Boolean> uses = new ArrayList<>();
+        bot.setBridge(new PracticeBotBridge() {
+            @Override public boolean isAvailable() { return true; }
+            @Override public String unavailableDetail() { return ""; }
+            @Override public PracticeBot spawn(PracticeSession session) { return null; }
+            @Override public void remove(PracticeBot b) { }
+            @Override public void setUsingShield(PracticeBot b, boolean using) { uses.add(using); }
+            @Override public void nudgeActiveItem(PracticeBot b) { }
+            @Override public void hideBotFrom(PracticeBot b, Player viewer) { }
+            @Override public void showBotTo(PracticeBot b, Player viewer) { }
+        });
+        bot.tick();
+        assertEquals(List.of(true), uses);
+        server.getScheduler().performTicks(PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
+        assertTrue(bot.isBlockingTracked());
+        Player replacement = server.addPlayer();
+        replacement.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
+        body.rebind(replacement);                       // the same-bot recreation the rebinder handles
+        bot.onBodyRecreated();
+        assertFalse(bot.isBlockingTracked());
+        bot.tick();
+        assertEquals(List.of(true, true), uses);        // re-raised instead of suppressed by stale state
     }
 }

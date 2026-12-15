@@ -43,6 +43,8 @@ public final class CitizensBotRebinder implements Listener {
         if (bot == null) {
             return;
         }
+        // The new entity has no active item: drop the stale raise belief before re-kitting.
+        bot.onBodyRecreated();
         PracticeModule.markPracticeBot(manager.plugin(), living);
         PracticeSession session = manager.sessionOfBot(bot.uuid());
         if (session != null) {

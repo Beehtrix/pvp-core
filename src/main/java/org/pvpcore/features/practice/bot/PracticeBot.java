@@ -245,6 +245,17 @@ public final class PracticeBot {
         bridge.setUsingShield(this, desired);
     }
 
+    /**
+     * A recreated entity carries no active item: forget the tracked raise so the
+     * next tick re-raises through the bridge. The stun cooldown is time-based on
+     * the bot, not the entity, so it is kept. Package-private: called by the
+     * Citizens rebinder only.
+     */
+    void onBodyRecreated() {
+        shieldRaised = false;
+        shieldRaisedTick = 0;
+    }
+
     /** Tracked raise state once the vanilla block delay elapses; {@code isBlocking()} does not exist at the 1.21.11 floor. */
     public boolean isBlockingTracked() {
         return shieldRaised && Bukkit.getCurrentTick() - shieldRaisedTick >= SHIELD_BLOCK_DELAY_TICKS;
