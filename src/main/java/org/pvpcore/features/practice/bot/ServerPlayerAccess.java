@@ -186,6 +186,9 @@ public final class ServerPlayerAccess {
                 handles.discardedReasonGetter = getter(removalReason.getField("DISCARDED"));
                 handles.killedReasonGetter = getter(removalReason.getField("KILLED"));
             }),
+            // Needed by SilentConnection: a server-side connection is CLIENTBOUND.
+            new HandleSpec("PacketFlow#CLIENTBOUND", false, handles ->
+                    handles.clientboundFlowGetter = getter(type(PACKET_FLOW).getField("CLIENTBOUND"))),
 
             // ---- optional handles: absence degrades one feature, never the backend ----
             new HandleSpec("ClientboundPlayerInfoUpdatePacket#createPlayerInitializing", true, handles ->
@@ -295,6 +298,29 @@ public final class ServerPlayerAccess {
             Object clientInformation) {
         return invoke("ServerPlayer#ctor", handles.serverPlayerCtor,
                 minecraftServer, serverLevel, gameProfile, clientInformation);
+    }
+
+    /** Creates a server-side connection handle; it is never registered with the network listener. */
+    public Object newConnection() {
+        Object flow = invoke("PacketFlow#CLIENTBOUND", handles.clientboundFlowGetter);
+        return invoke("Connection#ctor", handles.connectionCtor, flow);
+    }
+
+    /** Attaches the inert channel and placeholder remote address to a connection handle. */
+    public void attachConnectionTransport(Object connection, Object channel, Object address) {
+        invoke("Connection#channelField", handles.channelSetter, connection, channel);
+        invoke("Connection#addressField", handles.addressSetter, connection, address);
+    }
+
+    /** Creates the packet listener over an already-transported connection. */
+    public Object newListener(Object minecraftServer, Object connection, Object serverPlayer, Object cookie) {
+        return invoke("ServerGamePacketListenerImpl#ctor", handles.listenerCtor,
+                minecraftServer, connection, serverPlayer, cookie);
+    }
+
+    /** Builds the initial listener cookie for a bot profile. */
+    public Object createInitialCookie(Object gameProfile) {
+        return invoke("CommonListenerCookie#createInitial", handles.cookieCreateInitial, gameProfile, false);
     }
 
     public Object newGameProfile(UUID uuid, String name) {
@@ -659,6 +685,9 @@ public final class ServerPlayerAccess {
         // RemovalReason#DISCARDED/#KILLED
         MethodHandle discardedReasonGetter;
         MethodHandle killedReasonGetter;
+
+        // PacketFlow#CLIENTBOUND
+        MethodHandle clientboundFlowGetter;
 
         // ClientboundPlayerInfoUpdatePacket#createPlayerInitializing (optional)
         MethodHandle createPlayerInitializing;
