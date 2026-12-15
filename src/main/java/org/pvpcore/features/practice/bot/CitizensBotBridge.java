@@ -12,6 +12,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.EquipmentSlot;
 import org.pvpcore.features.practice.PracticeManager;
+import org.pvpcore.features.practice.PracticeModule;
 import org.pvpcore.features.practice.model.PracticeSession;
 
 import java.util.UUID;
@@ -80,6 +81,8 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             bot.setSettings(session.settings());
             bot.setOwnerId(session.ownerId());
             bot.setPlugin(manager.plugin());
+            // Before registerBot: the first damage event must already see the LoginCore exemption.
+            PracticeModule.markPracticeBot(manager.plugin(), living);
             // Registry before setBot: listeners can recognise the bot from the first event.
             manager.registerBot(bot);
             session.setBot(bot);

@@ -1,8 +1,11 @@
 package org.pvpcore.features.practice;
 
 import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
+import org.bukkit.metadata.FixedMetadataValue;
+import org.bukkit.plugin.Plugin;
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.config.Messages;
 import org.pvpcore.features.practice.bot.BotBackend;
@@ -23,6 +26,20 @@ import java.util.Set;
 
 /** Practice bot feature: sessions, void arena, native mannequin bot and its GUIs. */
 public final class PracticeModule implements PvPCoreModule {
+
+    /**
+     * Metadata key LoginCore checks to exempt practice bots from pre-auth
+     * restrictions (its {@code PreAuthRestrictionListener.isPracticeBot}).
+     * Must stay {@code "pvpcore_practice_bot"}.
+     */
+    public static final String BOT_METADATA = "pvpcore_practice_bot";
+
+    /** Marks a bot entity for the LoginCore auth exemption; no-op on nulls. Public: bridges live in the bot subpackage. */
+    public static void markPracticeBot(Plugin plugin, Entity entity) {
+        if (plugin != null && entity != null) {
+            entity.setMetadata(BOT_METADATA, new FixedMetadataValue(plugin, true));
+        }
+    }
 
     private final PvPCorePlugin plugin;
     private PracticeConfig config;
