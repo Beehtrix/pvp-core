@@ -1,0 +1,109 @@
+package org.pvpcore.features.practice;
+
+import org.bukkit.Location;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockbukkit.mockbukkit.MockBukkit;
+import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.exception.UnimplementedOperationException;
+import org.pvpcore.features.practice.bot.PracticeBot;
+import org.pvpcore.features.practice.bot.PracticeBotBridge;
+import org.pvpcore.features.practice.bot.RecordingBody;
+import org.pvpcore.features.practice.config.PracticeConfig;
+import org.pvpcore.features.practice.model.PracticeSession;
+
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class PracticeManagerCleanupTest {
+
+    private ServerMock server;
+    private Plugin plugin;
+    private PracticeManager manager;
+
+    @BeforeEach
+    void setUp() {
+        server = MockBukkit.mock();
+        plugin = MockBukkit.createMockPlugin();
+        manager = new PracticeManager(plugin, PracticeConfig.from(new YamlConfiguration()), null);
+    }
+
+    @AfterEach
+    void tearDown() {
+        MockBukkit.unmock();
+    }
+
+    @Test void endAllKeepsEndingSessionsAfterAHookFailure() {
+        Player aPlayer = server.addPlayer();
+        Player bPlayer = server.addPlayer();
+        giveUse(aPlayer);
+        giveUse(bPlayer);
+        assertTrue(manager.start(aPlayer, PracticeMode.LOCAL));
+        assertTrue(manager.start(bPlayer, PracticeMode.LOCAL));
+        UUID a = aPlayer.getUniqueId(), b = bPlayer.getUniqueId();
+        manager.setSessionEndHook(id -> {
+            if (id.equals(a)) {
+                throw new IllegalStateException("boom");
+            }
+        });
+        manager.endAll(EndReason.RELOAD);
+        assertNull(manager.session(a));
+        assertNull(manager.session(b));
+    }
+
+    @Test void endSessionStillReturnsTheOwnerWhenBridgeRemovalThrows() {
+        Player player = server.addPlayer();
+        giveUse(player);
+        Location target = player.getLocation().clone().add(5, 0, 5);
+        player.teleport(target);
+        assertTrue(manager.start(player, PracticeMode.LOCAL));
+        PracticeSession session = manager.session(player.getUniqueId());
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), new RecordingBody(player), null);
+        session.setBot(bot);
+        manager.registerBot(bot);
+        manager.setBridge(throwingBridge());
+        // Deviation per brief: MockBukkit's teleportAsync is unimplemented (throws
+        // synchronously) rather than merely incomplete, so catch that here and
+        // assert the in-flight returning flag instead of the landed location.
+        try {
+            manager.endSession(player.getUniqueId(), EndReason.LEAVE);
+        } catch (UnimplementedOperationException ignored) {
+            // teleportAsync unavailable in MockBukkit; returning flag asserted below
+        }
+        server.getScheduler().performTicks(1);
+        assertNull(manager.session(player.getUniqueId()));
+        assertNull(session.bot());
+        assertFalse(manager.isBot(bot.uuid()));
+        if (target.equals(player.getLocation())) {
+            assertEquals(target, player.getLocation());
+        } else {
+            assertTrue(manager.isReturning(player.getUniqueId()),
+                    "owner return must be in flight when the teleport has not landed yet");
+        }
+    }
+
+    private void giveUse(Player player) {
+        player.addAttachment(plugin, "pvpcore.practice.use", true);
+    }
+
+    private PracticeBotBridge throwingBridge() {
+        return new PracticeBotBridge() {
+            @Override public boolean isAvailable() { return true; }
+            @Override public String unavailableDetail() { return "unused"; }
+            @Override public PracticeBot spawn(PracticeSession session) { return null; }
+            @Override public void remove(PracticeBot bot) { throw new IllegalStateException("boom"); }
+            @Override public void setUsingShield(PracticeBot bot, boolean using) { }
+            @Override public void nudgeActiveItem(PracticeBot bot) { }
+            @Override public void hideBotFrom(PracticeBot bot, Player viewer) { }
+            @Override public void showBotTo(PracticeBot bot, Player viewer) { }
+        };
+    }
+}

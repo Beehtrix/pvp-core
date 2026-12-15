@@ -202,20 +202,46 @@ public final class PracticeManager {
         if (session == null) {
             return;
         }
-        sessionEndHook.accept(ownerId);
-        if (session.bot() != null) {
-            PracticeBot bot = session.bot();
+        try {
+            sessionEndHook.accept(ownerId);
+            removeSessionBot(session);
+        } finally {
+            try {
+                if (session.gridSlot() >= 0) {
+                    bySlot.remove(session.gridSlot(), session);
+                    dimension.destroyArena(session);
+                }
+            } finally {
+                returnOwner(session, reason);
+            }
+        }
+    }
+
+    /** Bridge removal with an unregister fallback: a throwing bridge must not leak the bot or the session bot reference. */
+    private void removeSessionBot(PracticeSession session) {
+        PracticeBot bot = session.bot();
+        if (bot == null) {
+            return;
+        }
+        try {
             if (bridge != null) {
                 bridge.remove(bot);
             } else {
                 unregisterBot(bot);
             }
+        } catch (RuntimeException failure) {
+            if (plugin != null) {
+                plugin.getLogger().warning("practice: bot removal failed for owner "
+                        + session.ownerId() + ": " + failure.getMessage());
+            }
+            unregisterBot(bot);
+        } finally {
             session.setBot(null);
         }
-        if (session.gridSlot() >= 0) {
-            bySlot.remove(session.gridSlot(), session);
-            dimension.destroyArena(session);
-        }
+    }
+
+    private void returnOwner(PracticeSession session, EndReason reason) {
+        UUID ownerId = session.ownerId();
         Player player = Bukkit.getPlayer(ownerId);
         boolean returnOwner = player != null && player.isOnline()
                 && reason != EndReason.QUIT && reason != EndReason.TELEPORT && reason != EndReason.SWITCH
@@ -237,7 +263,14 @@ public final class PracticeManager {
 
     public void endAll(EndReason reason) {
         for (UUID id : new ArrayList<>(sessions.keySet())) {
-            endSession(id, reason);
+            try {
+                endSession(id, reason);
+            } catch (RuntimeException failure) {
+                if (plugin != null) {
+                    plugin.getLogger().warning("practice: ending session failed for owner "
+                            + id + ": " + failure.getMessage());
+                }
+            }
         }
     }
 

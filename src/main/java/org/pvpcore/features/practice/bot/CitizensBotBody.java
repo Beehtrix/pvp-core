@@ -65,8 +65,13 @@ public final class CitizensBotBody implements PracticeBotBody {
 
     @Override
     public void remove() {
+        LivingEntity live = entity();
         try {
-            entity.clearActiveItem();
+            if (live != null) {
+                live.clearActiveItem();
+            }
+        } catch (RuntimeException ignored) {
+            // best-effort: the NPC destroy below must still run
         } finally {
             if (npc != null) {
                 npc.destroy();

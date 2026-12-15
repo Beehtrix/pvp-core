@@ -193,30 +193,42 @@ public final class PracticeModule implements PvPCoreModule {
 
     @Override
     public void disable() {
-        if (pingListener != null) {
-            BotPingPacketListener.stop(pingListener);
-            pingListener = null;
-        }
-        if (botTickTask != null) {
-            botTickTask.cancel();
-            botTickTask = null;
-        }
-        if (manager != null) {
-            manager.endAll(EndReason.DISABLE);
-            manager = null;
-        }
-        bridge = null;
-        if (listener != null) {
-            HandlerList.unregisterAll(listener);
-            listener = null;
-        }
-        if (dimension != null) {
-            dimension.shutdown();
-            dimension = null;
-        }
-        var combatManager = plugin.combat() == null ? null : plugin.combat().getCombatManager();
-        if (combatManager != null) {
-            combatManager.setTagVeto(null);
+        runDisableStep("ping-listener", () -> {
+            Object local = pingListener; pingListener = null;
+            if (local != null) BotPingPacketListener.stop(local);
+        });
+        runDisableStep("bot-tick-task", () -> {
+            var local = botTickTask; botTickTask = null;
+            if (local != null) local.cancel();
+        });
+        runDisableStep("end-all", () -> {
+            PracticeManager local = manager; manager = null;
+            if (local != null) local.endAll(EndReason.DISABLE);
+        });
+        runDisableStep("bridge", () -> bridge = null);
+        runDisableStep("listener", () -> {
+            var local = listener; listener = null;
+            if (local != null) HandlerList.unregisterAll(local);
+        });
+        runDisableStep("dimension", () -> {
+            PocketDimensionManager local = dimension; dimension = null;
+            if (local != null) local.shutdown();
+        });
+        runDisableStep("combat-veto", () -> {
+            var combatManager = plugin.combat() == null ? null : plugin.combat().getCombatManager();
+            if (combatManager != null) {
+                combatManager.setTagVeto(null);
+            }
+        });
+    }
+
+    private void runDisableStep(String name, Runnable step) {
+        try {
+            step.run();
+        } catch (RuntimeException failure) {
+            if (plugin != null) {
+                plugin.getLogger().warning("practice: disable step '" + name + "' failed: " + failure);
+            }
         }
     }
 
