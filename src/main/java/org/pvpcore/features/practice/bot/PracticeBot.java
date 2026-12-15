@@ -81,8 +81,8 @@ public final class PracticeBot {
 
     /**
      * The body's own UUID, resolved live so entity recreation is followed. The
-     * last non-null value is kept: Citizens despawns a dead NPC before the death
-     * event finishes, and the death lookup must still find this bot.
+     * last non-null value is kept: a body may already be despawned when the
+     * death event is handled, and the death lookup must still find this bot.
      */
     public UUID entityUuid() {
         UUID live = body == null ? null : body.entityUuid();
@@ -189,6 +189,7 @@ public final class PracticeBot {
         if (body == null || !body.isValid()) {
             return;
         }
+        body.tickBody();
         faceNearestThreat();
         boolean desired = settings != null && settings.isAutoShield() && hasShield()
                 && !isShieldStunned() && settings.handLayout(true).shieldHand() != null;
@@ -380,11 +381,12 @@ public final class PracticeBot {
     }
 
     /**
-     * A recreated entity carries no active item. The tracked raise belief is gone
-     * (blocking is read from the body), so there is nothing to reset; the next
-     * tick re-raises through the bridge. The stun cooldown is time-based on the
-     * bot, not the entity, so it is kept. Package-private: called by the
-     * Citizens rebinder only.
+     * Kept for seam symmetry; internal bodies are never recreated. The tracked
+     * raise belief is gone (blocking is read from the body), so there is
+     * nothing to reset; the next tick re-raises through the bridge. The stun
+     * cooldown is time-based on the bot, not the entity, so it is kept.
+     * Package-private: called by the Citizens rebinder while that backend
+     * exists, and by the seam tests.
      */
     void onBodyRecreated() {
     }

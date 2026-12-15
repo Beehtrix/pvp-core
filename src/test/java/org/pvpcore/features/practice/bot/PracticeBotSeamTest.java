@@ -254,6 +254,17 @@ class PracticeBotSeamTest {
         assertEquals(0, body.activeItemUsedTicks);
     }
 
+    @Test
+    void tickBodyRunsOncePerBotTick() {
+        Player player = server.addPlayer();
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        bot.tick();
+        assertEquals(1, body.tickBodyCalls);
+        bot.tick();
+        assertEquals(2, body.tickBodyCalls);
+    }
+
     @Test void knockbackToggleDrivesTheResistanceAttributeLive() {
         PlayerMock player = server.addPlayer();
         player.registerAttribute(Attribute.KNOCKBACK_RESISTANCE);

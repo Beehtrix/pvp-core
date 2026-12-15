@@ -30,6 +30,13 @@ public interface PracticeBotBody {
     void showTo(Player viewer);
     void remove();
 
+    /**
+     * Advance backend-owned per-tick state (real player tick). No-op for
+     * bodies without their own tick loop. Server thread only.
+     */
+    default void tickBody() {
+    }
+
     /** The entity has a shield as its active item. Shared default for both backends. */
     default boolean hasActiveShield() {
         LivingEntity entity = entity();

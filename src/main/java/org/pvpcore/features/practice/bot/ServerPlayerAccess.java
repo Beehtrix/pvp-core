@@ -355,9 +355,14 @@ public final class ServerPlayerAccess {
     }
 
     public void sendToPlayer(Object craftPlayerHandle, Object packet) {
-        Object serverPlayer = invoke("CraftPlayer#getHandle", handles.craftPlayerGetHandle, craftPlayerHandle);
+        Object serverPlayer = serverPlayerHandle(craftPlayerHandle);
         Object listener = invoke("Connection#send", handles.serverPlayerConnectionGetter, serverPlayer);
         invoke("Connection#send", handles.listenerSend, listener, packet);
+    }
+
+    /** The vanilla player handle behind a CraftPlayer. */
+    public Object serverPlayerHandle(Object craftPlayer) {
+        return invoke("CraftPlayer#getHandle", handles.craftPlayerGetHandle, craftPlayer);
     }
 
     public void markClientLoaded(Object listener) {

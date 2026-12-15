@@ -29,6 +29,7 @@ public final class RecordingBody implements PracticeBotBody {
     public int activeItemUsedTicks;
     public EquipmentSlot lastUsed;
     public int regenPins;
+    public int tickBodyCalls;
     public boolean entityDespawned;
 
     public RecordingBody(LivingEntity entity) {
@@ -86,5 +87,6 @@ public final class RecordingBody implements PracticeBotBody {
 
     @Override public void hideFrom(Player viewer) { hidden.add(viewer.getUniqueId()); }
     @Override public void showTo(Player viewer) { shown.add(viewer.getUniqueId()); }
+    @Override public void tickBody() { tickBodyCalls++; }
     @Override public void remove() { }
 }
