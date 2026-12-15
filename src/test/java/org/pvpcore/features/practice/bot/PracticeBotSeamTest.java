@@ -2,6 +2,7 @@ package org.pvpcore.features.practice.bot;
 
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.EquipmentSlot;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.mockbukkit.mockbukkit.entity.PlayerMock;
 import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.gui.BotInventoryMapping;
 import org.pvpcore.features.practice.model.BotSettings;
@@ -250,5 +252,20 @@ class PracticeBotSeamTest {
         assertEquals(List.of(true, true), uses);        // re-raised instead of suppressed by stale state
         assertTrue(body.activeItemIsShield);
         assertEquals(0, body.activeItemUsedTicks);
+    }
+
+    @Test void knockbackToggleDrivesTheResistanceAttributeLive() {
+        PlayerMock player = server.addPlayer();
+        player.registerAttribute(Attribute.KNOCKBACK_RESISTANCE);
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        BotSettings settings = new BotSettings(PracticeConfig.from(new YamlConfiguration()));
+        bot.setSettings(settings);
+        settings.setKnockbackEnabled(false);
+        bot.tick();
+        assertEquals(1.0, player.getAttribute(Attribute.KNOCKBACK_RESISTANCE).getBaseValue(), 1e-9);
+        settings.setKnockbackEnabled(true);
+        bot.tick();
+        assertEquals(0.0, player.getAttribute(Attribute.KNOCKBACK_RESISTANCE).getBaseValue(), 1e-9);
     }
 }

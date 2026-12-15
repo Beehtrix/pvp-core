@@ -61,14 +61,14 @@ public class MannequinBotBridge implements PracticeBotBridge {
         World world = anchor.getWorld();
         UUID uuid = PracticeBot.uuidFor(session.ownerId(), session.gridSlot());
         String name = PracticeBot.displayName(manager.config() == null ? null : manager.config().botName());
-        boolean immovable = session.settings() == null || !session.settings().isKnockbackEnabled();
         Mannequin mannequin = world.spawn(anchor, Mannequin.class, CreatureSpawnEvent.SpawnReason.CUSTOM,
                 false, m -> {
                     m.setPersistent(false);
                     m.setVisibleByDefault(false);
                     m.setDescription(null);
                     m.setProfile(ResolvableProfile.resolvableProfile().uuid(uuid).name(name).build());
-                    m.setImmovable(immovable);
+                    // immovable is not knockback: it skips gravity and travel. Knockback is KNOCKBACK_RESISTANCE (PracticeBot.applyKnockback).
+                    m.setImmovable(false);
                     // No equipment drop chances here: drop-chance setters reject non-Mob
                     // entities and a Mannequin is not a Mob. Gear-not-scattered on death
                     // is guaranteed by PracticeListener clearing EntityDeathEvent drops.
