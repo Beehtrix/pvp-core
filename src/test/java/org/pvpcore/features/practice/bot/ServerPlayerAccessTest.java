@@ -47,14 +47,19 @@ class ServerPlayerAccessTest {
     }
 
     @Test
-    void optionalHandlesNeverEnterTheRequiredTable() {
-        Set<String> found = new HashSet<>(ServerPlayerAccess.requiredHandleNames());
+    void requiredAndOptionalClassificationsAreExplicitAndDisjoint() {
+        List<String> required = ServerPlayerAccess.requiredHandleNames();
+        List<String> optional = ServerPlayerAccess.optionalHandleNames();
+        Set<String> found = new HashSet<>(required);
 
-        assertTrue(ServerPlayerAccess.missingHandles(
-                found, ServerPlayerAccess.requiredHandleNames()).isEmpty());
-        for (String optional : ServerPlayerAccess.optionalHandleNames()) {
-            assertFalse(ServerPlayerAccess.requiredHandleNames().contains(optional),
-                    () -> optional + " is optional and must not be required");
-        }
+        assertTrue(ServerPlayerAccess.missingHandles(found, required).isEmpty());
+        assertTrue(required.stream().noneMatch(optional::contains),
+                "required and optional handle rows must be disjoint");
+        // Controller ruling: equipment detection is REQUIRED, not optional. Simulate the only
+        // missing handle through the same pure machinery resolve() uses.
+        assertTrue(required.contains("LivingEntity#detectEquipmentUpdates"));
+        assertTrue(found.remove("LivingEntity#detectEquipmentUpdates"));
+        assertEquals(List.of("LivingEntity#detectEquipmentUpdates"),
+                ServerPlayerAccess.missingHandles(found, required));
     }
 }

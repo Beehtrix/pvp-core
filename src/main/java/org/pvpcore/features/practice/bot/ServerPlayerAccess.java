@@ -141,6 +141,9 @@ public final class ServerPlayerAccess {
             }),
             new HandleSpec("ServerPlayer#doTick", false, handles ->
                     handles.doTick = method(type(SERVER_PLAYER).getMethod("doTick"))),
+            // Required by controller ruling (2026-12-16), not optional: present on 26.3/26.4, and
+            // if a future version drops it, failing the backend closed beats silently losing
+            // equipment and shield-active detection. Do not flip this row to optional.
             new HandleSpec("LivingEntity#detectEquipmentUpdates", false, handles -> {
                 try {
                     handles.detectEquipmentUpdates = method(
@@ -386,6 +389,12 @@ public final class ServerPlayerAccess {
         invoke("ServerPlayer#doTick", handles.doTick, serverPlayer);
     }
 
+    /**
+     * Runs Paper's equipment-change detection and keeps a raised shield's
+     * remaining time and blocking progress advancing. Equipment detection is
+     * a required handle (controller ruling): the backend fails closed when it
+     * cannot be resolved rather than degrading silently.
+     */
     public void refreshEquipmentAndActiveItem(Object serverPlayer) {
         invoke("LivingEntity#detectEquipmentUpdates", handles.detectEquipmentUpdates, serverPlayer);
         if ((boolean) invoke("LivingEntity#updateUsingItem + stopUsingItem",
