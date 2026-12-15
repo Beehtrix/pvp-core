@@ -63,6 +63,15 @@ public final class CitizensBotBody implements PracticeBotBody {
     @Override public void stopUsing() { LivingEntity e = live(); if (e != null) e.clearActiveItem(); }
 
     @Override
+    public void pinVanillaRegen(boolean naturalRegen) {
+        LivingEntity entity = entity();
+        if (!naturalRegen && entity instanceof Player player) {
+            player.setFoodLevel(0);
+            player.setSaturation(0f);
+        }
+    }
+
+    @Override
     public void hideFrom(Player viewer) {
         LivingEntity e = live();
         if (plugin != null && viewer != null && e != null) {

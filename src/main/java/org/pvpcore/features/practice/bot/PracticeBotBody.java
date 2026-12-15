@@ -55,4 +55,11 @@ public interface PracticeBotBody {
         long elapsed = PracticeBot.SHIELD_MAX_USE_TICKS - remaining;
         return elapsed >= PracticeBot.SHIELD_BLOCK_DELAY_TICKS;
     }
+
+    /**
+     * Pins vanilla natural regen off for backends that run a real player food
+     * tick. No-op by default (Mannequin has no food tick).
+     */
+    default void pinVanillaRegen(boolean naturalRegen) {
+    }
 }

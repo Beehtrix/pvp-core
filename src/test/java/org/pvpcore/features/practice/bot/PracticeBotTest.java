@@ -1,21 +1,28 @@
 package org.pvpcore.features.practice.bot;
 
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockbukkit.mockbukkit.MockBukkit;
 import org.mockbukkit.mockbukkit.ServerMock;
+import org.pvpcore.features.practice.config.PracticeConfig;
+import org.pvpcore.features.practice.model.BotSettings;
 
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PracticeBotTest {
 
+    private ServerMock server;
+
     @BeforeEach
     void setUp() {
-        MockBukkit.mock();
+        server = MockBukkit.mock();
     }
 
     @AfterEach
@@ -41,5 +48,19 @@ class PracticeBotTest {
         assertFalse(bot.beginRespawn());
         bot.finishRespawn();
         assertTrue(bot.beginRespawn());
+    }
+
+    @Test void regenTickForwardsTheNaturalRegenSetting() {
+        Player player = server.addPlayer();
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        BotSettings settings = new BotSettings(PracticeConfig.from(new YamlConfiguration()));
+        bot.setSettings(settings);
+        settings.setNaturalRegen(false);
+        bot.tick();
+        assertEquals(Boolean.FALSE, body.lastRegenPin);
+        settings.setNaturalRegen(true);
+        bot.tick();
+        assertEquals(Boolean.TRUE, body.lastRegenPin);
     }
 }

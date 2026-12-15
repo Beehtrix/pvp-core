@@ -68,6 +68,8 @@ public final class RecordingBody implements PracticeBotBody {
         activeItemUsedTicks = 0;
     }
 
+    @Override public void pinVanillaRegen(boolean value) { lastRegenPin = value; }
+
     @Override public boolean hasActiveShield() { return activeItemIsShield; }
 
     /** Same elapsed rule as the production default, driven by the simulated used ticks. */
