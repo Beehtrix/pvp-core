@@ -48,18 +48,29 @@ definitely ran the new code: the `bot backend Citizens (...)` log line exists on
 
 - The AGENTS.md practice note is **not shipped**: `AGENTS.md` is gitignored repo-wide (`.gitignore:26`) and untracked, so the note exists only in the worktree copy (`AGENTS.md:42`) and could not be committed. The owner must decide where this note should live as a tracked doc.
 
-## Exceptions captured (Task 9 input, not fixed)
+## Exceptions captured (Task 9, not fixed)
 
-From the server's exception group store during this run (first seen earlier than the restart, so timestamps are not all from the matrix run):
+Full stack traces were read from the server exception store (`exceptions {id}`); origins are verbatim.
 
-| Exception | Origin | Note |
-|---|---|---|
-| `NullPointerException: getEntity(...) must not be null` | `BetterModel-3.8.0-paper.jar // kr.toxicity.model.bukkit.manager.EntityManager$standardListener$1.damage(EntityManager.kt:148)` | BetterModel damage listener on an NPC entity |
-| `NullPointerException: Cannot invoke "org.bukkit.entity.Entity.getWorld()" because "entity" is null` | `worldguard-bukkit-7.0.20.jar // com.sk89q.worldguard.bukkit.listener.RegionFlagsListener.onEntityDamage(RegionFlagsListener.java:119)` | WorldGuard |
-| `NullPointerException: Cannot invoke "org.bukkit.entity.Entity.getWorld()" because "defender" is null` | `worldguard-bukkit-7.0.20.jar // com.sk89q.worldguard.bukkit.listener.WorldGuardEntityListener.onEntityDamage(WorldGuardEntityListener.java:389)` | WorldGuard |
-| `NullPointerException: location cannot be null` | `Citizens-2.0.45-b4282.jar // net.citizensnpcs.npc.CitizensNPC.spawn(CitizensNPC.java:298)` | Citizens NPC spawn |
+| Exception | Plugin | Listener / method | Trigger (from the stack) | Bot damage applied | pvp-core frame |
+|---|---|---|---|---|---|
+| `NullPointerException: getEntity(...) must not be null` | BetterModel 3.8.0 | `EntityManager$standardListener$1.damage(EntityManager.kt:148)` | `EntityDamageEvent` fired inside a Craftwire `server_eval` script (GraalJS frames present); Paper logs `Could not pass event EntityDamageEvent to BetterModel` | Unknown for the recorded instance; a fresh live sword hit applies damage (8.0) | **No** |
+| `NullPointerException: Cannot invoke "org.bukkit.entity.Entity.getWorld()" because "entity" is null` | WorldGuard 7.0.20 | `RegionFlagsListener.onEntityDamage(RegionFlagsListener.java:119)` | same `EntityDamageEvent` from a Craftwire eval (GraalJS frames present) | Unknown for the recorded instance | **No** |
+| `NullPointerException: Cannot invoke "org.bukkit.entity.Entity.getWorld()" because "defender" is null` | WorldGuard 7.0.20 | `WorldGuardEntityListener.onEntityDamage(WorldGuardEntityListener.java:389)` | same `EntityDamageEvent` from a Craftwire eval (GraalJS frames present) | Unknown for the recorded instance | **No** |
+| `NullPointerException: location cannot be null` | Citizens 2.0.45-b4282 | `CitizensNPC.spawn(CitizensNPC.java:298)` via `NPCCommands.lambda$create$1` | Citizens `/npc create` command task (`Task #222 ... generated an exception`) | n/a (NPC creation, not damage) | **No** |
 
-No pvp-core stack frame appears in any of these; they are third-party issues.
+Reproduction attempt in this run (all on a live Citizens PLAYER practice bot, full stack available):
+owner sword hit with weak swing (HP -1.856), full-strength swing (HP -8.0), `entity.damage(5.0)` and
+`entity.damage(5.0, owner)` from `server_eval`, and damage on a stale removed NPC reference. **None of
+them created a new instance** (each group's `count` stayed 1 and `lastSeen` unchanged), so these traces
+come from an earlier eval-driven run and could not be reproduced in this configuration. They are
+third-party issues in BetterModel/WorldGuard/Citizens and are **not fixed here**.
+
+pvp-core listeners neither add nor remove these exceptions: the throwing listeners belong to BetterModel
+and WorldGuard, not pvp-core; no pvp-core frame appears in any trace; and our own MONITOR damage handler
+(`PracticeListener.onBotHurtFlash`, `PracticeListener.java:122`) wraps its body in
+`catch (Throwable)` with a once-only warning (`PracticeListener.java:138-140`), so it cannot leak an
+exception of its own.
 
 ## Final server state
 
