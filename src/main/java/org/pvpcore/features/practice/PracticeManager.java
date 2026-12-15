@@ -311,10 +311,19 @@ public final class PracticeManager {
         bots.put(bot.uuid(), bot);
     }
 
-    /** One pass over every live bot; scheduled once per tick by the module. */
+    /** One pass over every live bot; scheduled once per tick by the module. A failing bot is isolated. */
     public void tickBots() {
         for (PracticeBot bot : List.copyOf(bots.values())) {
-            bot.tick();
+            try {
+                bot.tick();
+            } catch (Throwable failure) {
+                if (bot.recordTickFailure() && plugin != null) {
+                    plugin.getLogger().log(java.util.logging.Level.WARNING,
+                            "practice: bot " + bot.uuid()
+                                    + " failed to tick; further failures for this bot are only counted",
+                            failure);
+                }
+            }
         }
     }
 

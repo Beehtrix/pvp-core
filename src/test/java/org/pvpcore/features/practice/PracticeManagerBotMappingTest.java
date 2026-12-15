@@ -14,6 +14,8 @@ import org.pvpcore.features.practice.model.PracticeSession;
 
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -94,5 +96,29 @@ class PracticeManagerBotMappingTest {
     @Test void respawnBotUnknownIdIsNoop() {
         PracticeManager manager = new PracticeManager(null, null, null);
         manager.respawnBot(UUID.randomUUID()); // must not throw
+    }
+
+    @Test
+    void oneFailingBotTickIsIsolatedAndCounted() {
+        PracticeManager manager = new PracticeManager(null, null, null);
+        RecordingBody first = new RecordingBody(server.addPlayer());
+        RecordingBody second = new RecordingBody(server.addPlayer());
+        first.throwOnTickBody = true;
+        second.throwOnTickBody = true;
+        PracticeBot firstBot = new PracticeBot(UUID.randomUUID(), first, null);
+        PracticeBot secondBot = new PracticeBot(UUID.randomUUID(), second, null);
+        manager.registerBot(firstBot);
+        manager.registerBot(secondBot);
+
+        // Both throw, yet both are attempted: a failure never skips the rest of the pass.
+        assertDoesNotThrow(manager::tickBots);
+        assertEquals(1, first.tickBodyCalls);
+        assertEquals(1, second.tickBodyCalls);
+        assertEquals(1, firstBot.tickFailures());
+        assertEquals(1, secondBot.tickFailures());
+
+        assertDoesNotThrow(manager::tickBots);
+        assertEquals(2, firstBot.tickFailures());
+        assertEquals(2, secondBot.tickFailures());
     }
 }

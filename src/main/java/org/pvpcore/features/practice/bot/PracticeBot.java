@@ -53,6 +53,8 @@ public final class PracticeBot {
     private long refillGeneration;
     private long spawnedAtTick = -1;
     private long lastHurtFlashTick = -HurtFlash.HURT_WINDOW_TICKS;
+    private long tickFailures;
+    private boolean tickFailureLogged;
 
     public PracticeBot(UUID uuid, PracticeBotBody body, Location spawnAnchor) {
         this.uuid = uuid;
@@ -135,7 +137,7 @@ public final class PracticeBot {
             applied = BotHands.applyToTemplate(template41, layout);
         }
         reserve = BotInventoryMapping.reserveOf(applied);
-        if (body != null) {
+        if (body != null && body.isValid()) {
             BotInventoryMapping.applyToEquipment(body.equipment(), applied);
             if (layout != null) {
                 equipTotemsFromReserve(layout);
@@ -190,6 +192,9 @@ public final class PracticeBot {
             return;
         }
         body.tickBody();
+        if (!body.isValid()) {
+            return;
+        }
         faceNearestThreat();
         boolean desired = settings != null && settings.isAutoShield() && hasShield()
                 && !isShieldStunned() && settings.handLayout(true).shieldHand() != null;
@@ -425,6 +430,25 @@ public final class PracticeBot {
     /** Atomic guard: a same-tick burst of lethal damage can never spawn duplicates. */
     public boolean beginRespawn() {
         return respawning.compareAndSet(false, true);
+    }
+
+    /**
+     * Records one failed tick. Returns true only for the first failure, so the
+     * caller logs it once and later failures are only counted (the repo's
+     * log-first-then-count pattern, see ProjectileAgeListener#fail).
+     */
+    public boolean recordTickFailure() {
+        tickFailures++;
+        if (tickFailureLogged) {
+            return false;
+        }
+        tickFailureLogged = true;
+        return true;
+    }
+
+    /** Number of failed ticks; for diagnostics and tests. */
+    public long tickFailures() {
+        return tickFailures;
     }
 
     public void finishRespawn() {

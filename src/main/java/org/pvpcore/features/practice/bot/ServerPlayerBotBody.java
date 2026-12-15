@@ -16,7 +16,16 @@ import java.util.UUID;
 /**
  * {@link PracticeBotBody} over a CraftPlayer backed by the internal
  * {@code ServerPlayer}. The Bukkit-facing surface is the {@link LivingEntity}
- * the CraftPlayer already is; every accessor tolerates a despawned body.
+ * the CraftPlayer already is.
+ *
+ * <p>Lifecycle: the body tracks a dying and a removed state. During the death
+ * window the identity getters ({@link #entityId()}, {@link #entityUuid()},
+ * {@link #location()}, {@link #health()}, {@link #maxHealth()},
+ * {@link #equipment()}) may still read the corpse, because death-event lookup
+ * needs the last UUID; every mutator ({@link #setHealth}, {@link #attribute},
+ * {@link #lookAt}, {@link #startUsing}, {@link #stopUsing},
+ * {@link #pinVanillaRegen}, {@link #tickBody}) refuses once the body is dying
+ * or removed. {@link #isValid()} is false in both states.</p>
  *
  * <p>The body owns the manual tick: {@link #tickBody()} advances the real
  * player through {@link ServerPlayerAccess#doTick}, refreshes the equipment and
@@ -29,15 +38,17 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
 
     private final Object craftPlayer;
     // Held for the lifetime of the body so the transport pair stays reachable;
-    // the bridge owns their teardown through the removal action.
+    // remove() closes the connection and the bridge owns the rest of teardown.
     private final Object silentConnection;
     private final Object silentListener;
     private final ServerPlayerAccess access;
     private final Plugin plugin;
     private final Object chunkTicketHandle;
     private Runnable removalAction;
+    private Object serverPlayerHandle;
     private boolean chunkTicketReleased;
     private boolean dying;
+    private boolean removed;
 
     public ServerPlayerBotBody(Object craftPlayer, Object silentConnection, Object silentListener,
             ServerPlayerAccess access, Plugin plugin, Object chunkTicketHandle) {
@@ -47,6 +58,11 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
         this.access = Objects.requireNonNull(access, "access");
         this.plugin = plugin;
         this.chunkTicketHandle = chunkTicketHandle;
+    }
+
+    /** False once dying or removed. */
+    private boolean isActive() {
+        return !dying && !removed;
     }
 
     @Override
@@ -72,11 +88,11 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
         return live == null ? null : live.getLocation();
     }
 
-    /** False once the body is dying, even while the corpse entity still exists. */
+    /** False once the body is dying or removed, even while the corpse entity still exists. */
     @Override
     public boolean isValid() {
         LivingEntity live = entity();
-        return !dying && live != null && live.isValid();
+        return isActive() && live != null && live.isValid();
     }
 
     @Override
@@ -93,6 +109,9 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
 
     @Override
     public void setHealth(double health) {
+        if (!isActive()) {
+            return;
+        }
         LivingEntity live = entity();
         if (live != null) {
             live.setHealth(health);
@@ -105,14 +124,21 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
         return live == null ? 0 : live.getMaxHealth();
     }
 
+    /** Null once dying or removed, so attribute writers on the bot become no-ops. */
     @Override
     public AttributeInstance attribute(Attribute attribute) {
+        if (!isActive()) {
+            return null;
+        }
         LivingEntity live = entity();
         return live == null ? null : live.getAttribute(attribute);
     }
 
     @Override
     public void lookAt(Location target) {
+        if (!isActive()) {
+            return;
+        }
         LivingEntity live = entity();
         if (live == null || target == null) {
             return;
@@ -128,6 +154,9 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
 
     @Override
     public void startUsing(EquipmentSlot slot) {
+        if (!isActive()) {
+            return;
+        }
         LivingEntity live = entity();
         if (live != null && slot != null) {
             live.startUsingItem(slot);
@@ -136,6 +165,9 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
 
     @Override
     public void stopUsing() {
+        if (!isActive()) {
+            return;
+        }
         LivingEntity live = entity();
         if (live != null) {
             live.clearActiveItem();
@@ -144,21 +176,37 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
 
     @Override
     public void pinVanillaRegen() {
+        if (!isActive()) {
+            return;
+        }
         if (entity() instanceof Player player) {
             PracticeBotBody.pinFood(player);
         }
     }
 
+    /** False on the corpse: the inherited default would read a dead active item. */
+    @Override
+    public boolean hasActiveShield() {
+        return isActive() && PracticeBotBody.super.hasActiveShield();
+    }
+
     /** Advances the real player one tick, then refreshes equipment/active item. */
     @Override
     public void tickBody() {
-        if (dying || !isValid()) {
+        if (!isValid()) {
             return;
         }
-        Object serverPlayer = access.serverPlayerHandle(craftPlayer);
-        access.doTick(serverPlayer);
-        access.refreshEquipmentAndActiveItem(serverPlayer);
+        Object handle = serverPlayerHandle();
+        access.doTick(handle);
+        access.refreshEquipmentAndActiveItem(handle);
         pinVanillaRegen();
+    }
+
+    private Object serverPlayerHandle() {
+        if (serverPlayerHandle == null) {
+            serverPlayerHandle = access.serverPlayerHandle(craftPlayer);
+        }
+        return serverPlayerHandle;
     }
 
     @Override
@@ -177,30 +225,46 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
         }
     }
 
-    /** Clears the active item, then runs the bridge-supplied removal (corpse delay lives there). */
+    /**
+     * Idempotent. Clears the active item, runs the bridge-supplied removal
+     * (corpse delay lives there), then always closes the transport and
+     * releases the chunk ticket, even when the removal action throws.
+     */
     @Override
     public void remove() {
+        if (removed) {
+            return;
+        }
+        removed = true;
         LivingEntity live = entity();
         try {
             if (live != null) {
                 live.clearActiveItem();
             }
         } catch (RuntimeException ignored) {
-            // best-effort: the removal action below must still run
+            // best-effort: teardown below must still run
         } finally {
-            Runnable action = removalAction;
-            if (action != null) {
-                action.run();
+            try {
+                Runnable action = removalAction;
+                if (action != null) {
+                    action.run();
+                } else if (plugin != null) {
+                    plugin.getLogger().warning("practice: ServerPlayer bot removed without a bridge "
+                            + "removal action; transport and chunk ticket are torn down here");
+                }
+            } finally {
+                closeTransport();
+                releaseChunkTicket();
             }
         }
     }
 
-    /** The bridge installs its corpse-aware removal here. */
+    /** The bridge installs its corpse-aware removal here before the body escapes. */
     public void setRemovalAction(Runnable removalAction) {
         this.removalAction = removalAction;
     }
 
-    /** Marks the body as dying: no more manual ticks, and {@link #isValid()} turns false. */
+    /** Marks the body as dying: no more ticks or mutations, and {@link #isValid()} turns false. */
     public void markDying() {
         this.dying = true;
     }
@@ -209,14 +273,26 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
         return dying;
     }
 
-    /** Releases the anchor chunk's plugin ticket once; later calls are no-ops. */
+    private void closeTransport() {
+        if (silentConnection instanceof SilentConnection connection) {
+            connection.closeSilently();
+        }
+    }
+
+    /** Releases the anchor chunk's plugin ticket; a failed release stays retryable. */
     public void releaseChunkTicket() {
         if (chunkTicketReleased) {
             return;
         }
-        chunkTicketReleased = true;
-        if (plugin != null && chunkTicketHandle instanceof Chunk chunk) {
+        if (plugin == null || !(chunkTicketHandle instanceof Chunk chunk)) {
+            chunkTicketReleased = true;
+            return;
+        }
+        try {
             chunk.removePluginChunkTicket(plugin);
+            chunkTicketReleased = true;
+        } catch (RuntimeException failure) {
+            plugin.getLogger().warning("practice: could not release the bot chunk ticket: " + failure);
         }
     }
 }

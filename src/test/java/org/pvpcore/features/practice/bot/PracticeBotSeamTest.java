@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -263,6 +264,25 @@ class PracticeBotSeamTest {
         assertEquals(1, body.tickBodyCalls);
         bot.tick();
         assertEquals(2, body.tickBodyCalls);
+    }
+
+    @Test
+    void dyingBodyIsNotTickedMutatedOrBridged() {
+        Player player = server.addPlayer();
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        List<Boolean> uses = new ArrayList<>();
+        bot.setBridge(recordingBridge(uses));
+        body.dying = true;
+
+        assertDoesNotThrow(bot::tick);
+        assertEquals(0, body.tickBodyCalls);
+        assertTrue(uses.isEmpty());
+        // Identity stays readable for death-event lookup while the corpse exists.
+        assertEquals(player.getUniqueId(), bot.entityUuid());
+
+        bot.applyKit(BotInventoryMapping.starterKit());
+        assertEquals(Material.AIR, body.equipment().getItemInMainHand().getType());
     }
 
     @Test void knockbackToggleDrivesTheResistanceAttributeLive() {
