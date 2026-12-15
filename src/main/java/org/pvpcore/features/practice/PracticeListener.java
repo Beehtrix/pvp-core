@@ -117,6 +117,27 @@ public final class PracticeListener implements Listener {
         }
     }
 
+    /**
+     * Stuns the shield from the real block outcome (MONITOR: all damage modifiers
+     * are applied). A blocked front hit has 0 final damage; a fully absorbed
+     * non-blocked hit also reports 0 and is accepted as a false positive.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBotDamageOutcome(org.bukkit.event.entity.EntityDamageByEntityEvent event) {
+        PracticeBot bot = manager.botByEntityUuid(event.getEntity().getUniqueId());
+        if (bot == null || !(event.getDamager() instanceof Player attacker)) {
+            return;
+        }
+        if (!Tag.ITEMS_AXES.isTagged(attacker.getInventory().getItemInMainHand().getType())) {
+            return;
+        }
+        boolean actuallyBlocked = event.getFinalDamage() <= 0.0;
+        if (BotDecisions.shieldStunApplies(actuallyBlocked, Bukkit.getCurrentTick(),
+                bot.shieldDisabledUntilTick())) {
+            bot.onShieldStunned();
+        }
+    }
+
     /** Relays the hurt animation the Citizens NPC drops to the bot's owner (MONITOR, read-only). */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBotHurtFlash(org.bukkit.event.entity.EntityDamageEvent event) {
@@ -183,12 +204,6 @@ public final class PracticeListener implements Listener {
             return false;
         }
         bot.onDamaged();
-        if (damager instanceof Player attacker
-                && Tag.ITEMS_AXES.isTagged(attacker.getInventory().getItemInMainHand().getType())
-                && BotDecisions.shieldStunApplies(bot.isBlockingTracked(), Bukkit.getCurrentTick(),
-                        bot.shieldDisabledUntilTick())) {
-            bot.onShieldStunned();
-        }
         return true;
     }
 

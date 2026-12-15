@@ -88,7 +88,7 @@ public final class PracticeMainGui extends GuiScreen {
                         settings.setAutoShield(!settings.isAutoShield());
                         refresh();
                     });
-            place(content, 4, 3, button(Material.CLOCK, GuiTheme.TEXT + "<bold>Shield stun cooldown</bold>",
+            place(content, 4, 3, button(Material.CLOCK, GuiTheme.TEXT + "<bold>Shield disable cooldown (vanilla 5s)</bold>",
                             GuiTheme.value("Now", formatSeconds(settings.getShieldCooldownSeconds())),
                             GuiTheme.hint("Click", "next value")),
                     (p, e) -> {
