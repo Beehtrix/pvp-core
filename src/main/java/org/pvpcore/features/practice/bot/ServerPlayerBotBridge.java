@@ -1,0 +1,302 @@
+package org.pvpcore.features.practice.bot;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.plugin.Plugin;
+import org.pvpcore.features.practice.PracticeManager;
+import org.pvpcore.features.practice.PracticeModule;
+import org.pvpcore.features.practice.model.PracticeSession;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Bridge for the internal ServerPlayer bot. It owns the spawn sequence, the
+ * owner-only player-info exchange, visibility and the alive-path removal; the
+ * body owns the per-tick player advance and the corpse-aware teardown callback
+ * installed here before the body escapes.
+ *
+ * <p>Server thread only. All NMS handles stay {@code Object} and go through
+ * {@link ServerPlayerAccess}.</p>
+ */
+public final class ServerPlayerBotBridge implements PracticeBotBridge {
+
+    private final PracticeManager manager;
+    private final ServerPlayerAccess access;
+
+    public ServerPlayerBotBridge(PracticeManager manager, ServerPlayerAccess access) {
+        this.manager = manager;
+        this.access = access;
+    }
+
+    @Override
+    public boolean isAvailable() {
+        return access != null && ServerPlayerAccess.resolveAvailability().handled();
+    }
+
+    @Override
+    public String unavailableDetail() {
+        if (access == null) {
+            return "ServerPlayerAccess is not provided";
+        }
+        return ServerPlayerAccess.resolveAvailability().unavailableDetail();
+    }
+
+    @Override
+    public PracticeBot spawn(PracticeSession session) {
+        if (manager == null || session == null || access == null) {
+            return null;
+        }
+        PracticeBot existing = session.bot();
+        if (existing != null) {
+            if (existing.body() != null && existing.body().isValid()) {
+                return existing;
+            }
+            remove(existing);                    // stale entity: never leak the old body
+            session.setBot(null);
+        }
+        Location anchor = session.arenaCenter() != null ? session.arenaCenter() : session.returnLocation();
+        if (anchor == null || anchor.getWorld() == null) {
+            return null;
+        }
+        Plugin plugin = manager.plugin();
+        if (plugin == null) {
+            return null;
+        }
+        World world = anchor.getWorld();
+        UUID uuid = PracticeBot.uuidFor(session.ownerId(), session.gridSlot());
+        String name = PracticeBot.displayName(manager.config() == null ? null : manager.config().botName());
+
+        Chunk chunk = null;
+        boolean ticketPinned = false;
+        boolean entityAdded = false;
+        boolean registered = false;
+        Object serverLevel = null;
+        Object serverPlayer = null;
+        SilentConnection connection = null;
+        PracticeBot bot = null;
+        try {
+            // 4. Chunk pin: force-loaded, then a plugin ticket for the body's lifetime.
+            chunk = anchor.getChunk();
+            chunk.load(true);
+            chunk.addPluginChunkTicket(plugin);
+            ticketPinned = true;
+
+            // 5-6. Identity, client info and the ServerPlayer itself.
+            serverLevel = access.serverLevelHandle(world);
+            Object minecraftServer = access.minecraftServerHandle(serverLevel);
+            Object profile = access.newGameProfile(uuid, name);
+            Object clientInformation = access.defaultClientInformation();
+            serverPlayer = access.newServerPlayer(minecraftServer, serverLevel, profile, clientInformation);
+
+            // 7-8. Inert connection pair, listener (assigns player.connection), client-loaded fields.
+            connection = new SilentConnection(access);
+            Object cookie = access.createInitialCookie(profile);
+            SilentGameListener listener =
+                    new SilentGameListener(access, minecraftServer, connection, serverPlayer, cookie);
+            access.markClientLoaded(listener.handle());
+            access.applySkinFlags(serverPlayer);
+
+            // 9-10. Bukkit entity first, marked for LoginCore, then positioned.
+            Object craftServer = Bukkit.getServer();
+            Player craftPlayer = (Player) access.newCraftPlayer(craftServer, serverPlayer);
+            PracticeModule.markPracticeBot(plugin, craftPlayer);
+            access.setPosition(serverPlayer,
+                    anchor.getX(), anchor.getY(), anchor.getZ(), anchor.getYaw(), anchor.getPitch());
+
+            // 11-12. Enter the level behind the view-distance guard, then leave the player paths.
+            access.addFreshEntityGuarded(serverLevel, serverPlayer);
+            entityAdded = true;
+            access.removeFromLevelPlayerLists(serverPlayer);
+            assertNotInServerPlayerList(craftServer, serverPlayer);
+
+            // 13. Bot wiring; the removal callback is installed before the body escapes.
+            final Object levelHandle = serverLevel;
+            final Object playerHandle = serverPlayer;
+            ServerPlayerBotBody body =
+                    new ServerPlayerBotBody(craftPlayer, connection, listener, access, plugin, chunk);
+            bot = new PracticeBot(uuid, body, anchor);
+            final PracticeBot createdBot = bot;
+            body.setRemovalAction(() -> removeEntity(createdBot, levelHandle, playerHandle));
+            bot.markSpawned(Bukkit.getCurrentTick());
+            bot.setBridge(this);
+            bot.setSettings(session.settings());
+            bot.setOwnerId(session.ownerId());
+            bot.setPlugin(plugin);
+            manager.registerBot(bot);
+            registered = true;
+            session.setBot(bot);
+
+            // 14-15. Owner-only player info, visibility, then the kit.
+            sendPlayerInfoAdd(session, serverPlayer);
+            PracticeBotVisibility.sync(bot);
+            if (session.settings() != null) {
+                bot.applyKit(session.settings().kitContents());
+            }
+            return bot;
+        } catch (Exception | LinkageError failure) {
+            if (registered) {
+                manager.unregisterBot(bot);
+            }
+            if (ticketPinned) {
+                try {
+                    chunk.removePluginChunkTicket(plugin);
+                } catch (RuntimeException ignored) {
+                    // best-effort rollback
+                }
+            }
+            if (entityAdded) {
+                try {
+                    access.removePlayerImmediately(serverLevel, serverPlayer,
+                            access.discardedRemovalReason());
+                } catch (RuntimeException ignored) {
+                    // best-effort rollback
+                }
+                try {
+                    access.removeEntityFromChunkSource(serverLevel, serverPlayer);
+                } catch (RuntimeException ignored) {
+                    // best-effort rollback
+                }
+            }
+            if (connection != null) {
+                connection.closeSilently();
+            }
+            session.setBot(null);
+            boolean linkage = failure instanceof LinkageError;
+            warn(session.ownerId(), "bot spawn wiring failed: " + failure
+                    + (linkage ? "; falling back to Mannequin for this spawn" : ""));
+            return linkage ? spawnMannequinFallback(session) : null;
+        }
+    }
+
+    /**
+     * An old build can miss a member at spawn ({@code NoSuchMethodError}/
+     * {@code NoClassDefFoundError}). Fail closed to the always-available
+     * Mannequin body for this spawn instead of letting the error escape into
+     * the tick task or the summon command.
+     */
+    private PracticeBot spawnMannequinFallback(PracticeSession session) {
+        try {
+            return new MannequinBotBridge(manager).spawn(session);
+        } catch (RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    /** Runs from the body's removal path; the body then closes the transport and releases the ticket. */
+    private void removeEntity(PracticeBot bot, Object serverLevel, Object serverPlayer) {
+        try {
+            access.removePlayerImmediately(serverLevel, serverPlayer, access.discardedRemovalReason());
+        } catch (RuntimeException failure) {
+            warn(bot.ownerId(), "bot entity removal failed: " + failure);
+        }
+        try {
+            access.removeEntityFromChunkSource(serverLevel, serverPlayer);
+        } catch (RuntimeException failure) {
+            warn(bot.ownerId(), "bot chunk-source removal failed: " + failure);
+        }
+        removePlayerInfo(bot);
+    }
+
+    @Override
+    public void remove(PracticeBot bot) {
+        if (bot == null) {
+            return;
+        }
+        try {
+            if (bot.body() != null) {
+                bot.body().remove();
+            }
+        } finally {
+            if (manager != null) {
+                manager.unregisterBot(bot);
+            }
+        }
+    }
+
+    @Override
+    public void setUsingShield(PracticeBot bot, boolean using) {
+        if (bot == null || bot.body() == null || !bot.body().isValid()) {
+            return;
+        }
+        if (using) {
+            EquipmentSlot slot = bot.shieldHand();
+            if (slot == null) {
+                return;
+            }
+            bot.body().startUsing(slot);
+        } else {
+            bot.body().stopUsing();
+        }
+    }
+
+    /** Ensures the shield is active: starts use on the shield hand if the active item is not a shield. */
+    @Override
+    public void nudgeActiveItem(PracticeBot bot) {
+        if (bot != null) {
+            bot.ensureShieldActive();
+        }
+    }
+
+    @Override
+    public void hideBotFrom(PracticeBot bot, Player viewer) {
+        PracticeBotVisibility.hideBotFrom(bot, viewer);
+    }
+
+    @Override
+    public void showBotTo(PracticeBot bot, Player viewer) {
+        PracticeBotVisibility.showBotTo(bot, viewer);
+    }
+
+    private void sendPlayerInfoAdd(PracticeSession session, Object serverPlayer) {
+        Player owner = session.ownerId() == null ? null : Bukkit.getPlayer(session.ownerId());
+        if (owner == null) {
+            return;
+        }
+        if (!access.hasPlayerInfoHandles()) {
+            warn(session.ownerId(), "player-info handles are unavailable; the bot renders with default skin info");
+            return;
+        }
+        try {
+            access.sendToPlayer(owner, access.newPlayerInfoAddPacket(serverPlayer));
+        } catch (RuntimeException failure) {
+            warn(session.ownerId(), "player-info add failed: " + failure);
+        }
+    }
+
+    private void removePlayerInfo(PracticeBot bot) {
+        Player owner = bot.ownerId() == null ? null : Bukkit.getPlayer(bot.ownerId());
+        if (owner == null || !access.hasPlayerInfoHandles()) {
+            return;
+        }
+        try {
+            access.sendToPlayer(owner, access.newPlayerInfoRemovePacket(bot.uuid()));
+        } catch (RuntimeException failure) {
+            warn(bot.ownerId(), "player-info remove failed: " + failure);
+        }
+    }
+
+    /** The bot must never be in the NMS player list; warn only, never mutate it here. */
+    private void assertNotInServerPlayerList(Object craftServer, Object serverPlayer) {
+        try {
+            List<?> players = access.serverPlayerList(craftServer);
+            if (players.contains(serverPlayer)) {
+                warn(null, "bot was found in the server player list after spawn; investigate the spawn path");
+            }
+        } catch (RuntimeException failure) {
+            warn(null, "could not read the server player list for the bot hygiene assert: " + failure);
+        }
+    }
+
+    private void warn(UUID ownerId, String message) {
+        Plugin plugin = manager == null ? null : manager.plugin();
+        if (plugin != null) {
+            plugin.getLogger().warning("practice: " + message
+                    + (ownerId == null ? "" : " for owner " + ownerId));
+        }
+    }
+}

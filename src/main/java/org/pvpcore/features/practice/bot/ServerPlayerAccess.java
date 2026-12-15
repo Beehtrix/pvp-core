@@ -57,6 +57,7 @@ public final class ServerPlayerAccess {
     private static final String SYNCED_ENTITY_DATA = "net.minecraft.network.syncher.SynchedEntityData";
     private static final String ENTITY_DATA_ACCESSOR = "net.minecraft.network.syncher.EntityDataAccessor";
     private static final String CRAFT_PLAYER = "org.bukkit.craftbukkit.entity.CraftPlayer";
+    private static final String CRAFT_WORLD = "org.bukkit.craftbukkit.CraftWorld";
     private static final String CRAFT_SERVER = "org.bukkit.craftbukkit.CraftServer";
     private static final String PLAYER_LIST = "net.minecraft.server.players.PlayerList";
     private static final String PLAYER_INFO_UPDATE =
@@ -171,6 +172,12 @@ public final class ServerPlayerAccess {
                         type(CRAFT_SERVER), type(SERVER_PLAYER)));
                 handles.craftPlayerGetHandle = method(craftPlayer.getMethod("getHandle"));
             }),
+            // Needed by the bridge: the anchor world's ServerLevel handle.
+            new HandleSpec("CraftWorld#handleGetter", false, handles ->
+                    handles.craftWorldGetHandle = method(type(CRAFT_WORLD).getMethod("getHandle"))),
+            // Needed by the bridge: the MinecraftServer handle behind a ServerLevel.
+            new HandleSpec("ServerLevel#serverGetter", false, handles ->
+                    handles.serverLevelGetServer = method(type(SERVER_LEVEL).getMethod("getServer"))),
             new HandleSpec("CraftServerHandle#playersField", false, handles -> {
                 handles.craftServerGetHandle = method(type(CRAFT_SERVER).getMethod("getHandle"));
                 handles.playerListPlayersGetter = getter(
@@ -363,6 +370,34 @@ public final class ServerPlayerAccess {
     /** The vanilla player handle behind a CraftPlayer. */
     public Object serverPlayerHandle(Object craftPlayer) {
         return invoke("CraftPlayer#getHandle", handles.craftPlayerGetHandle, craftPlayer);
+    }
+
+    /** Wraps a ServerPlayer handle as a CraftPlayer; the Bukkit entity exists before it is added. */
+    public Object newCraftPlayer(Object craftServer, Object serverPlayer) {
+        return invoke("CraftPlayer#ctor", handles.craftPlayerCtor, craftServer, serverPlayer);
+    }
+
+    /** The ServerLevel handle behind a Bukkit world. */
+    public Object serverLevelHandle(Object world) {
+        return invoke("CraftWorld#handleGetter", handles.craftWorldGetHandle, world);
+    }
+
+    /** The MinecraftServer handle behind a ServerLevel. */
+    public Object minecraftServerHandle(Object serverLevel) {
+        return invoke("ServerLevel#serverGetter", handles.serverLevelGetServer, serverLevel);
+    }
+
+    /** Read-only view of the NMS player list; used for the "bot was never listed" assert. */
+    public List<?> serverPlayerList(Object craftServer) {
+        Object playerList = invoke("CraftServerHandle#playersField",
+                handles.craftServerGetHandle, craftServer);
+        return (List<?>) invoke("CraftServerHandle#playersField",
+                handles.playerListPlayersGetter, playerList);
+    }
+
+    /** The vanilla removal reason for a despawn that is not a death. */
+    public Object discardedRemovalReason() {
+        return invoke("RemovalReason#DISCARDED/#KILLED", handles.discardedReasonGetter);
     }
 
     public void markClientLoaded(Object listener) {
@@ -679,6 +714,12 @@ public final class ServerPlayerAccess {
         // CraftPlayer#ctor
         MethodHandle craftPlayerCtor;
         MethodHandle craftPlayerGetHandle;
+
+        // CraftWorld#handleGetter
+        MethodHandle craftWorldGetHandle;
+
+        // ServerLevel#serverGetter
+        MethodHandle serverLevelGetServer;
 
         // CraftServerHandle#playersField
         MethodHandle craftServerGetHandle;
