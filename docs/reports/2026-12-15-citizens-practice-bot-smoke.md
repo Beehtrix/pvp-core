@@ -1,7 +1,7 @@
 # Citizens practice-bot smoke report (2026-12-15)
 
 Worktree: `C:\Projects\.worktrees\pvp-core-citizens-bot` (branch `feat/citizens-practice-bot`)
-Code under test: HEAD at run time `2e20cee` (+ Task 8 docs commit)
+Code under test: `2e20cee` (HEAD at run time); this report was committed afterwards as `08501a2`, which postdates the verification run
 Server: `C:\Tools\global-test-server-26.3` (Leaf 26.3-39, Java 25, MC 26.3, offline)
 Jars at run time: Citizens 2.0.45-b4282 (SHA-256 `DE04E9C1...3746C8` verified), LoginCore 1.0.0,
 PacketEvents 2.14.0, BetterModel 3.8.0, WorldGuard 7.0.20, WorldEdit 7.4.6, Multiverse-Core 5.8.2,
@@ -29,9 +29,9 @@ definitely ran the new code: the `bot backend Citizens (...)` log line exists on
 | 3h | Totem offhand, lethal | **PARTIAL** | health 1 -> attack -> absorption **8**, health 1 (then regen 2); offhand still holds a totem (auto-totem refill), reserve count unchanged at read | `server_eval` + gameplay swing |
 | 3i | Spear | **N/A** | no `SPEAR` material in 26.3 | per plan |
 | 4 | LoginCore acceptance | **PASS** | with LoginCore: sword/no-armor = **8.0**; without LoginCore jar (restart): same conditions = **8.0** | jar removed/restored around restarts |
-| 5 | Hurt flash | **PASS (packet level)** | unblocked hit: server `lastHurtFlashTick` advanced and hidden client's bot entity `hurtTime` became **10** right after the hit; fully blocked hit: `hurtTime` stayed **0**, no flash tick marked | hidden Craftwire client `T8Client` as owner; no video recording captured |
+| 5 | Hurt flash | **PARTIAL** (packet-level evidence, visual unverified; issue #175 stays open) | unblocked hit: server `lastHurtFlashTick` advanced and hidden client's bot entity `hurtTime` became **10** right after the hit; fully blocked hit: `hurtTime` stayed **0**, no flash tick marked | hidden Craftwire client `T8Client` as owner; no video frames captured, so the rendered red flash is unverified |
 | 6 | Cleanup / no playerdata | **PASS** | 5 spawn/despawn cycles: entity invalid after each remove, registry 1 -> 0 each time, tracked bots 0 at end, no `playerdata/*.dat`, `stats/*.json`, `advancements/*.json` for any NPC UUID | `server_eval` loop over the bridge |
-| 7 | Cost sanity (8 NPCs) | **PASS** | `server_info` MSPT **0.54**, TPS **20/20/20/20**; 20 s `profile`: busy 31 %, Citizens 19.1 % of samples, pvp-core 0.8 % (budget < 20 MSPT) | 8 PLAYER NPCs created via eval, then destroyed |
+| 7 | Cost sanity (8 NPCs) | **PASS** | `server_info` MSPT **0.54** (avg only recorded; no p95/max captured), TPS **20/20/20/20**; 20 s `profile`: busy 31 %, Citizens 19.1 % of samples, pvp-core 0.8 % (budget < 20 MSPT) | 8 PLAYER NPCs created via eval, then destroyed |
 | 8 | Fallback without Citizens | **PASS** | log: `practice: bot backend Mannequin (Citizens is not installed)`; entity `CraftMannequin`, valid; took damage (weak swing 1.69); cleanup -> bots 0, sessions 0 | Citizens jar removed, restart, practice summon; Citizens restored afterwards |
 
 ## Deviations / notes
@@ -43,6 +43,10 @@ definitely ran the new code: the `bot backend Citizens (...)` log line exists on
 - Hurt flash was verified by client-side `hurtTime` (the state that renders the red flash), not by video frames. No `record` output was captured.
 - Observed once: the very first Citizens NPC's entity was `DISCARDED` ~45 ticks after spawn while the NPC respawned a same-UUID entity, leaving `PracticeBot` holding a stale `LivingEntity` (fails closed; matches the deferred Task 4 review minor 3). Subsequent spawns stayed valid (463+ ticks) and 5-cycle cleanup was clean.
 - Chunk tickets released: not directly measured (no ticket query used); entity/registry checks were clean.
+
+## Residuals / limitations
+
+- The AGENTS.md practice note is **not shipped**: `AGENTS.md` is gitignored repo-wide (`.gitignore:26`) and untracked, so the note exists only in the worktree copy (`AGENTS.md:42`) and could not be committed. The owner must decide where this note should live as a tracked doc.
 
 ## Exceptions captured (Task 9 input, not fixed)
 
