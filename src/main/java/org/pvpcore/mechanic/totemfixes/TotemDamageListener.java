@@ -73,6 +73,10 @@ final class TotemDamageListener implements Listener {
         if (!(event.getEntity() instanceof Player player)) {
             return;
         }
+        if (player.getGameMode() == org.bukkit.GameMode.SPECTATOR
+                || player.getGameMode() == org.bukkit.GameMode.CREATIVE) {
+            return;
+        }
 
         UUID playerId = player.getUniqueId();
         if (replaying.contains(playerId)) {
@@ -188,7 +192,13 @@ final class TotemDamageListener implements Listener {
         // Retry only the unreplayed tail, on the next tick, and cap the attempts so a
         // permanently failing API cannot keep rescheduling forever. Hits left over after
         // the cap stay cancelled rather than being applied outside the guarded path.
-        if (applied == delayed.hits.size() || !player.isOnline() || player.isDead()) {
+        if (applied == delayed.hits.size() || !player.isOnline()) {
+            return;
+        }
+        if (player.isDead()) {
+            plugin.getLogger().log(Level.WARNING, "Anti Totem Ghost dropped "
+                    + (delayed.hits.size() - applied) + " delayed hit(s) for " + player.getName()
+                    + " because the player died during replay");
             return;
         }
         if (delayed.attempts >= MAX_REPLAY_ATTEMPTS) {
@@ -206,9 +216,16 @@ final class TotemDamageListener implements Listener {
     }
 
     private boolean isLethal(Player player, EntityDamageEvent event) {
-        double finalDamage = event.getFinalDamage();
-        return finalDamage > 0.0
-                && player.getHealth() + player.getAbsorptionAmount() - finalDamage <= 0.0;
+        return isLethal(player.getHealth(), event.getFinalDamage());
+    }
+
+    /**
+     * {@code getFinalDamage()} already includes the {@code ABSORPTION} damage modifier
+     * (absorption has been consumed from it), so it is compared against health alone;
+     * adding {@code getAbsorptionAmount()} would count absorption twice.
+     */
+    static boolean isLethal(double health, double finalDamage) {
+        return finalDamage > 0.0 && health - finalDamage <= 0.0;
     }
 
     private boolean hasTotemInEitherHand(Player player) {

@@ -39,6 +39,7 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.pvpcore.features.practice.bot.BotDecisions;
+import org.pvpcore.features.practice.bot.HurtFlash;
 import org.pvpcore.features.practice.bot.PracticeBot;
 import org.pvpcore.features.practice.bot.PracticeDamageAuth;
 import org.pvpcore.features.practice.config.PracticeConfig;
@@ -51,6 +52,7 @@ public final class PracticeListener implements Listener {
     private final PracticeManager manager;
     private final PracticeConfig config;
     private final PocketDimensionManager dimension;
+    private boolean hurtFlashFailureLogged;
 
     public PracticeListener(PracticeManager manager, PracticeConfig config,
                             PocketDimensionManager dimension) {
@@ -71,9 +73,10 @@ public final class PracticeListener implements Listener {
             for (org.pvpcore.features.practice.bot.PracticeBot bot : manager.bots()) {
                 PracticeSession owner = manager.sessionOfBot(bot.uuid());
                 if (owner != null && owner.ownerId().equals(joiner.getUniqueId())) {
-                    continue;
+                    manager.bridge().showBotTo(bot, joiner);
+                } else {
+                    manager.bridge().hideBotFrom(bot, joiner);
                 }
-                manager.bridge().hideBotFrom(bot, joiner);
             }
         }
     }
@@ -83,8 +86,24 @@ public final class PracticeListener implements Listener {
         manager.endSession(event.getEntity().getUniqueId(), EndReason.DEATH);
     }
 
+    /**
+     * Citizens PLAYER NPCs die as players. Resolve at LOWEST: the dying entity still
+     * exists there, before Citizens despawns the NPC, so the bot is found even when a
+     * later pass would only see a despawned body. The respawn CAS collapses a second
+     * death event for the same death.
+     */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onBotPlayerDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
+        onBotDeath(event);
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onBotEntityDeath(org.bukkit.event.entity.EntityDeathEvent event) {
+        onBotDeath(event);
+    }
+
+    /** Shared death path: clears drops/exp and requests exactly one respawn (CAS-guarded in the manager). */
+    private void onBotDeath(org.bukkit.event.entity.EntityDeathEvent event) {
         PracticeBot bot = manager.botByEntityUuid(event.getEntity().getUniqueId());
         if (bot == null) {
             return;
@@ -114,6 +133,57 @@ public final class PracticeListener implements Listener {
         }
     }
 
+    /**
+     * Stuns the shield from the real block outcome (MONITOR: all damage modifiers
+     * are applied). A blocked front hit has 0 final damage; a fully absorbed
+     * non-blocked hit also reports 0 and is accepted as a false positive.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBotDamageOutcome(org.bukkit.event.entity.EntityDamageByEntityEvent event) {
+        PracticeBot bot = manager.botByEntityUuid(event.getEntity().getUniqueId());
+        if (bot == null || !(event.getDamager() instanceof Player attacker)) {
+            return;
+        }
+        if (!Tag.ITEMS_AXES.isTagged(attacker.getInventory().getItemInMainHand().getType())) {
+            return;
+        }
+        boolean actuallyBlocked = event.getFinalDamage() <= 0.0;
+        if (BotDecisions.shieldStunApplies(actuallyBlocked, Bukkit.getCurrentTick(),
+                bot.shieldDisabledUntilTick())) {
+            bot.onShieldStunned();
+        }
+    }
+
+    /** Relays the hurt animation the Citizens NPC drops to the bot's owner (MONITOR, read-only). */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBotHurtFlash(org.bukkit.event.entity.EntityDamageEvent event) {
+        try {
+            PracticeBot bot = manager.botByEntityUuid(event.getEntity().getUniqueId());
+            if (bot == null
+                    || !HurtFlash.shouldFlash(event.isCancelled(), event.getFinalDamage())) {
+                return;
+            }
+            long now = Bukkit.getCurrentTick();
+            if (!HurtFlash.canFlash(now, bot.lastHurtFlashTick())) {
+                return;
+            }
+            Location source = damageLocation(event);
+            Location botLocation = bot.entity() == null ? null : bot.entity().getLocation();
+            float yaw = HurtFlash.yawFrom(botLocation, source);
+            if (manager.flashHurt(bot, yaw)) {
+                bot.markHurtFlash(now);
+            }
+        } catch (Throwable failure) {
+            if (!hurtFlashFailureLogged) {
+                hurtFlashFailureLogged = true;
+                if (manager.plugin() != null) {
+                    manager.plugin().getLogger().warning(
+                            "practice: hurt-flash relay failed: " + failure);
+                }
+            }
+        }
+    }
+
     private static Location damageLocation(org.bukkit.event.entity.EntityDamageEvent event) {
         return event.getDamageSource() != null ? event.getDamageSource().getDamageLocation() : null;
     }
@@ -130,6 +200,9 @@ public final class PracticeListener implements Listener {
         if (session == null
                 || cause == org.bukkit.event.entity.EntityDamageEvent.DamageCause.VOID) {
             return true;
+        }
+        if (bot.isSpawnImmune(Bukkit.getCurrentTick())) {
+            return false;
         }
         java.util.UUID attributedPlayerId = null;
         if (damager instanceof Player player) {
@@ -148,12 +221,6 @@ public final class PracticeListener implements Listener {
             return false;
         }
         bot.onDamaged();
-        if (damager instanceof Player attacker
-                && Tag.ITEMS_AXES.isTagged(attacker.getInventory().getItemInMainHand().getType())
-                && BotDecisions.shieldStunApplies(bot.isBlockingTracked(), Bukkit.getCurrentTick(),
-                        bot.shieldDisabledUntilTick())) {
-            bot.onShieldStunned();
-        }
         return true;
     }
 
@@ -368,10 +435,10 @@ public final class PracticeListener implements Listener {
     private boolean nearLocalBot(Location center) {
         for (PracticeSession session : manager.sessions()) {
             if (session.gridSlot() >= 0 || session.bot() == null
-                    || session.bot().mannequin() == null) {
+                    || session.bot().entity() == null) {
                 continue;
             }
-            Location bot = session.bot().mannequin().getLocation();
+            Location bot = session.bot().entity().getLocation();
             if (bot.getWorld() == center.getWorld() && bot.distanceSquared(center) <= 64) {
                 return true;
             }

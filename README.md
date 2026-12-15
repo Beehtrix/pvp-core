@@ -191,6 +191,7 @@ Known build caveats, documented as-is:
 ## Documentation
 
 - `docs/` — architectural decision records (`docs/adr`) and reports, kept in place.
+- Practice bot backends, hands and test procedure: [docs/practice-bot.md](docs/practice-bot.md).
 - [CHANGELOG.md](CHANGELOG.md) — notable changes, newest first.
 - [CREDITS.md](CREDITS.md) — attribution for upstream projects and adapted mechanics.
 

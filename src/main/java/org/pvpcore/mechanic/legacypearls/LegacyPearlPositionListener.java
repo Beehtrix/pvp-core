@@ -40,8 +40,15 @@ final class LegacyPearlPositionListener extends SimplePacketListenerAbstract {
     /** How long after a rewrite the follow-up packets for that player are watched. */
     private static final long WATCH_NANOS = 2_000_000_000L;
 
-    /** Server ticks after the rewrite in which the server's reset packet can be cancelled. */
-    private static final int RESET_WINDOW_TICKS = 2;
+    /**
+     * Time after the rewrite in which the server's reset packet can be cancelled. This
+     * runs on the network thread, where the server tick counter is not available, so the
+     * window is wall-clock (about two ticks at 20 TPS, with slack for a slow tick).
+     */
+    private static final long RESET_WINDOW_NANOS = 150_000_000L;
+
+    /** Velocity magnitude below which a packet is certainly the teleport reset, not knockback. */
+    private static final double RESET_SPEED_SQ = 1.0E-4;
 
     private final LegacyPearlsMechanic mechanic;
     private final Map<UUID, Watch> watched = new ConcurrentHashMap<>();
@@ -49,13 +56,11 @@ final class LegacyPearlPositionListener extends SimplePacketListenerAbstract {
     /** State kept for one player after a pearl teleport was rewritten. */
     private static final class Watch {
         final long createdNanos = System.nanoTime();
-        final int tick;
         final double speedSq;
         volatile boolean ownPending;
         volatile boolean resetCancelled;
 
-        Watch(int tick, double speedSq) {
-            this.tick = tick;
+        Watch(double speedSq) {
             this.speedSq = speedSq;
         }
     }
@@ -98,8 +103,7 @@ final class LegacyPearlPositionListener extends SimplePacketListenerAbstract {
         if (momentum == null) {
             if (activeWatch(id) != null) {
                 mechanic.debug("[wire] " + user.getName()
-                        + " extra position packet after pearl teleport, tick="
-                        + Bukkit.getCurrentTick());
+                        + " extra position packet after pearl teleport.");
             }
             return;
         }
@@ -132,7 +136,7 @@ final class LegacyPearlPositionListener extends SimplePacketListenerAbstract {
         double speedSq = momentum.x() * momentum.x()
                 + momentum.y() * momentum.y()
                 + momentum.z() * momentum.z();
-        Watch watch = new Watch(Bukkit.getCurrentTick(), speedSq);
+        Watch watch = new Watch(speedSq);
         watched.put(id, watch);
 
         // Follow-up velocity packet, sent right after the position packet.
@@ -150,7 +154,7 @@ final class LegacyPearlPositionListener extends SimplePacketListenerAbstract {
         mechanic.debug("[wire] " + user.getName() + " position packet (teleport ID "
                 + wrapper.getTeleportId() + ") rewritten to "
                 + String.format("%.4f/%.4f/%.4f", momentum.x(), momentum.y(), momentum.z())
-                + ", follow-up velocity packet queued, tick=" + Bukkit.getCurrentTick());
+                + ", follow-up velocity packet queued.");
     }
 
     private void handleVelocity(PacketPlaySendEvent event, User user, UUID id) {
@@ -164,42 +168,38 @@ final class LegacyPearlPositionListener extends SimplePacketListenerAbstract {
             return;
         }
         Vector3d v = wrapper.getVelocity();
-        int tick = Bukkit.getCurrentTick();
 
         // The follow-up packet sent by this class.
         if (watch.ownPending) {
             watch.ownPending = false;
-            mechanic.debug("[wire] " + user.getName() + " follow-up velocity packet " + v
-                    + " sent, tick=" + tick);
+            mechanic.debug("[wire] " + user.getName() + " follow-up velocity packet " + v + " sent.");
             return;
         }
 
-        // The server's own velocity packet right after the teleport: slower than the
-        // captured momentum means it is the reset, so it is dropped.
+        // The server's own velocity packet right after the teleport. Since 26.4 the
+        // teleport carries a zero delta, so only a (near) zero packet is the reset;
+        // any real knockback, even weaker than the captured momentum, passes through.
         double speedSq = v.getX() * v.getX() + v.getY() * v.getY() + v.getZ() * v.getZ();
+        long ageNanos = System.nanoTime() - watch.createdNanos;
         if (!watch.resetCancelled
-                && tick - watch.tick <= RESET_WINDOW_TICKS
-                && speedSq < watch.speedSq) {
+                && ageNanos <= RESET_WINDOW_NANOS
+                && speedSq < RESET_SPEED_SQ) {
             watch.resetCancelled = true;
             event.setCancelled(true);
             mechanic.debug("[wire] " + user.getName() + " server velocity reset " + v
-                    + " CANCELLED, tick=" + tick);
+                    + " CANCELLED after " + (ageNanos / 1_000_000L) + " ms.");
             return;
         }
 
-        mechanic.debug("[wire] " + user.getName() + " velocity packet " + v
-                + " passed through, tick=" + tick);
+        mechanic.debug("[wire] " + user.getName() + " velocity packet " + v + " passed through.");
     }
 
     private Watch activeWatch(UUID id) {
-        Watch watch = watched.get(id);
-        if (watch == null) {
-            return null;
-        }
-        if (System.nanoTime() - watch.createdNanos > WATCH_NANOS) {
-            watched.remove(id, watch);
-            return null;
-        }
-        return watch;
+        // Prune every stale entry, not just this player's: entries are otherwise only
+        // removed when another packet arrives, so a quitting player would leak one.
+        long now = System.nanoTime();
+        watched.entrySet().removeIf(entry -> now - entry.getValue().createdNanos > WATCH_NANOS);
+
+        return watched.get(id);
     }
 }

@@ -20,6 +20,7 @@ repositories {
     maven("https://jitpack.io")
     maven("https://maven.enginehub.org/repo/")
     maven("https://repo.extendedclip.com/releases/")
+    maven("https://repo.citizensnpcs.co/")
 }
 
 dependencies {
@@ -30,6 +31,10 @@ dependencies {
     // PacketEvents 2.15.0 supports every Minecraft version this plugin targets (1.21.11-26.4).
     // Optional at runtime: Faster Crystals and Shield Fixes need it.
     compileOnly("com.github.retrooper:packetevents-spigot:2.15.0")
+    // Citizens is an optional runtime dependency (softdepend); its API is compile-time only
+    // and is never shaded. Only CitizensBot* classes touch these types.
+    // Pinned API build; the verified runtime plugin is Citizens 2.0.45 build 4282.
+    compileOnly("net.citizensnpcs:citizensapi:2.0.45-20261209.024542-1")
 
     // Kits module (merged PerPlayerKit) dependencies.
     implementation("com.github.stefvanschie.inventoryframework:IF:0.12.2")

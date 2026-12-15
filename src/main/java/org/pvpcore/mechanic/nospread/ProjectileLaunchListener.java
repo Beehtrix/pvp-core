@@ -55,7 +55,12 @@ final class ProjectileLaunchListener implements Listener {
         }
 
         try {
-            AimDirection.Aim aim = AimDirection.nearest(shooter, shot, multishotLevel(shooter));
+            // The shooter's movement is added to the velocity by vanilla; strip it for
+            // the aim comparison so sprinting or falling does not defeat the tolerance.
+            Vector shotForAim = AimDirection.withoutShooterMovement(
+                    shot, shooter.getVelocity(), shooter.isOnGround());
+            AimDirection.Aim aim = AimDirection.nearest(
+                    shooter.getEyeLocation().getDirection(), shotForAim, multishotLevel(shooter));
             if (aim.degreesOff() > AimDirection.SNAP_TOLERANCE_DEGREES) {
                 untouched++;
                 mechanic.debug("Left " + describe(projectile) + " untouched: "

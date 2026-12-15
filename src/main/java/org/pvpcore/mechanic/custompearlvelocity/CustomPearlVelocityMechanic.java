@@ -69,6 +69,9 @@ public final class CustomPearlVelocityMechanic implements Mechanic, Listener {
 
     @Override
     public boolean enable(PvPCorePlugin plugin) {
+        if (active) {
+            return true;
+        }
         this.plugin = plugin;
         this.debug = CoreConfig.isDebug(plugin);
         loadSettings();
@@ -107,10 +110,11 @@ public final class CustomPearlVelocityMechanic implements Mechanic, Listener {
     }
 
     private void loadSettings() {
-        // Defaults: 1.0 (vanilla), 0.0 (no boost), 1.0 (vanilla gravity)
-        velocityMultiplier = plugin.getConfig().getDouble("mechanics.custompearlvelocity.velocity-multiplier", 1.0);
-        yBoost = plugin.getConfig().getDouble("mechanics.custompearlvelocity.y-boost", 0.0);
-        gravityMultiplier = plugin.getConfig().getDouble("mechanics.custompearlvelocity.gravity-multiplier", 1.0);
+        // Defaults mirror the shipped config.yml, so a missing section behaves exactly
+        // like a fresh install (1.0/0.0/1.0 would silently be vanilla).
+        velocityMultiplier = plugin.getConfig().getDouble("mechanics.custompearlvelocity.velocity-multiplier", 1.145);
+        yBoost = plugin.getConfig().getDouble("mechanics.custompearlvelocity.y-boost", 0.125);
+        gravityMultiplier = plugin.getConfig().getDouble("mechanics.custompearlvelocity.gravity-multiplier", 0.85);
     }
 
     private String describeSettings() {

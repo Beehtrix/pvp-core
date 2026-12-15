@@ -51,10 +51,10 @@ class BotDecisionsTest {
     void shieldStunNeverRefreshesWhileStunned() {
         long until = BotDecisions.shieldDisabledUntilTick(100, 5.0);
         assertEquals(200, until);
-        assertTrue(BotDecisions.shieldStunApplies(true, 100, 100));   // first stun lands
-        assertFalse(BotDecisions.shieldStunApplies(true, 150, until)); // already stunned/fixed expiry guard
-        assertFalse(BotDecisions.shieldStunApplies(false, 300, until)); // not blocking -> no stun
-        assertTrue(BotDecisions.shieldStunApplies(true, 300, until));   // recovered
+        assertTrue(BotDecisions.shieldStunApplies(true, 100, 100));   // actually blocked
+        assertFalse(BotDecisions.shieldStunApplies(false, 100, 100)); // not blocked -> no stun
+        assertFalse(BotDecisions.shieldStunApplies(true, 150, until));
+        assertTrue(BotDecisions.shieldStunApplies(true, 300, until));
     }
 
     @Test

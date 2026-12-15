@@ -11,6 +11,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.util.Vector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -142,6 +143,36 @@ class InstantPearlCatchMechanicTest {
         assertTrue(charge.isValid());
         assertEquals(0, world.explosions);
         assertEquals(before, player.getLocation());
+    }
+
+    @Test
+    void windBurstPushIsKnockbackOnlyAndAttenuatesWithDistance() {
+        Vector centre = new Vector(0, 64, 0);
+        assertEquals(new Vector(), InstantPearlCatchMechanic.burstPush(centre.clone(), centre, 0.0),
+                "a player at the burst centre gets no push, like vanilla's zero direction");
+        Vector near = InstantPearlCatchMechanic.burstPush(new Vector(0.6, 64, 0), centre, 0.0);
+        Vector far = InstantPearlCatchMechanic.burstPush(new Vector(1.1, 64, 0), centre, 0.0);
+        assertTrue(near.length() > far.length(), "push must shrink with distance");
+        assertEquals(0.0, InstantPearlCatchMechanic.burstPush(new Vector(2, 64, 0), centre, 0.0).length(),
+                "outside the 1.2 radius there is no push");
+        assertEquals(0.0, InstantPearlCatchMechanic.burstPush(new Vector(0.6, 64, 0), centre, 1.0).length(),
+                "full knockback resistance cancels the push");
+    }
+
+    @Test
+    void successfulCatchAppliesNoDamagingExplosion() throws Exception {
+        CountingWorld world = new CountingWorld();
+        Location spot = new Location(world, 6, 64, 6);
+        EnderPearlMock pearl = pearl(spot);
+        WindChargeMock charge = charge(spot);
+        map("activePearls").put(player.getUniqueId(), pearl);
+        map("activeWindCharges").put(player.getUniqueId(), charge);
+
+        resolve();
+
+        assertEquals(0, world.explosions, "a catch must never create a damaging explosion");
+        assertFalse(pearl.isValid(), "the caught pearl is consumed");
+        assertFalse(charge.isValid(), "the spent charge is consumed");
     }
 
     @Test

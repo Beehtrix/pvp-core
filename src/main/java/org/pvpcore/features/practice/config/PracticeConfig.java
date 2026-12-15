@@ -5,6 +5,8 @@ import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.pvpcore.features.practice.bot.BotBackend;
+import org.pvpcore.features.practice.model.BotHand;
 import org.pvpcore.features.practice.model.RegearMode;
 
 import java.io.File;
@@ -34,11 +36,15 @@ public final class PracticeConfig {
     private final int defaultPingMs;
     private final boolean defaultAutoTotem;
     private final boolean defaultAutoShield;
+    private final BotHand defaultTotemHand;
+    private final BotHand defaultShieldHand;
+    private final boolean defaultDoubleTotem;
     private final double defaultShieldCooldownSeconds;
     private final RegearMode defaultRegearMode;
     private final double defaultRegearHealthThreshold;
     private final boolean defaultKnockback;
     private final boolean defaultNaturalRegen;
+    private final BotBackend defaultBotBackend;
     private final int maxBotsPerPlayer;
 
     private PracticeConfig(FileConfiguration yaml) {
@@ -62,6 +68,9 @@ public final class PracticeConfig {
         this.defaultPingMs = clamp(yaml.getInt("bot-defaults.ping-ms", 0), 0, 500);
         this.defaultAutoTotem = yaml.getBoolean("bot-defaults.auto-totem", true);
         this.defaultAutoShield = yaml.getBoolean("bot-defaults.auto-shield", true);
+        this.defaultTotemHand = BotHand.parse(yaml.getString("bot-defaults.totem-hand"));
+        this.defaultShieldHand = BotHand.parse(yaml.getString("bot-defaults.shield-hand"));
+        this.defaultDoubleTotem = yaml.getBoolean("bot-defaults.double-totem", false);
         this.defaultShieldCooldownSeconds = Math.max(0.0,
                 yaml.getDouble("bot-defaults.shield-cooldown-seconds", 5.0));
         this.defaultRegearMode = RegearMode.parse(
@@ -70,6 +79,8 @@ public final class PracticeConfig {
                 yaml.getDouble("bot-defaults.regear-health-threshold", 6.0));
         this.defaultKnockback = yaml.getBoolean("bot-defaults.knockback", true);
         this.defaultNaturalRegen = yaml.getBoolean("bot-defaults.natural-regen", true);
+        this.defaultBotBackend = BotBackend.parse(
+                yaml.getString("bot-defaults.bot-backend"), BotBackend.AUTO);
         // shortcut: one bot per player, raise when multi-bot sessions are implemented
         this.maxBotsPerPlayer = 1;
     }
@@ -131,10 +142,14 @@ public final class PracticeConfig {
     public int defaultPingMs() { return defaultPingMs; }
     public boolean defaultAutoTotem() { return defaultAutoTotem; }
     public boolean defaultAutoShield() { return defaultAutoShield; }
+    public BotHand defaultTotemHand() { return defaultTotemHand; }
+    public BotHand defaultShieldHand() { return defaultShieldHand; }
+    public boolean defaultDoubleTotem() { return defaultDoubleTotem; }
     public double defaultShieldCooldownSeconds() { return defaultShieldCooldownSeconds; }
     public RegearMode defaultRegearMode() { return defaultRegearMode; }
     public double defaultRegearHealthThreshold() { return defaultRegearHealthThreshold; }
     public boolean defaultKnockback() { return defaultKnockback; }
     public boolean defaultNaturalRegen() { return defaultNaturalRegen; }
+    public BotBackend defaultBotBackend() { return defaultBotBackend; }
     public int maxBotsPerPlayer() { return maxBotsPerPlayer; }
 }
