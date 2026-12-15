@@ -101,14 +101,22 @@ class KitsConfigOracleTest {
         return raw;
     }
 
+    /**
+     * Empty maps the old upgrade drops (it flattens locations and item-filter to leaves), where
+     * an empty map and an absent key are provably equivalent. Readers: ItemFilterRules.child()
+     * returns null when absent and an empty section for {@code {}}, then iterates getKeys():
+     * identical for item-filter.enchantments.max-levels, item-filter.potions.effects and
+     * item-filter.overrides. Do not widen this set without the same reader check.
+     */
+    private static final java.util.Set<String> EMPTY_MAP_EQUIVALENT = java.util.Set.of(
+            "item-filter.enchantments.max-levels",
+            "item-filter.potions.effects",
+            "item-filter.overrides");
+
     private static void assertSameTree(ConfigurationNode expected, ConfigurationNode actual, String path) {
         boolean emptyMap = (expected.isMap() && expected.childrenMap().isEmpty())
                 || (actual.isMap() && actual.childrenMap().isEmpty());
-        if (emptyMap && (expected.virtual() || actual.virtual())) {
-            // An empty mapping and an absent key are equivalent to every reader of these files
-            // (all use contains()/getConfigurationSection() with a null check). The old upgrade
-            // flattens locations/item-filter to leaves, which drops empty maps like "max-levels: {}";
-            // the managed merge materialises them from the template. Compare those as equal.
+        if (EMPTY_MAP_EQUIVALENT.contains(path) && emptyMap && (expected.virtual() || actual.virtual())) {
             return;
         }
         if (expected.isMap() || actual.isMap()) {
@@ -212,6 +220,21 @@ class KitsConfigOracleTest {
                   only-allow-kitroom-items: true
                   import-filter: true
                 """);
+    }
+
+    @Test
+    void bundledPublicKitsAreKeptOnUpgrade() throws IOException {
+        // Decision recorded in docs/config-refactor-plan.md (step 4): the managed path keeps the
+        // template merge, so bundled public kit definitions an admin never deleted are re-added
+        // on upgrade. The old path replaced the whole section with the user's copy.
+        String fixture = "config-version: 2\npublickits:\n  crystal:\n    name: Mine\n";
+
+        assertTrue(oldPath(fixture, 2).node("publickits", "mace").virtual(),
+                "old path drops bundled entries");
+
+        ConfigurationNode now = newPath(fixture, 2);
+        assertEquals("Mace", now.node("publickits", "mace", "name").getString());
+        assertEquals("Mine", now.node("publickits", "crystal", "name").getString());
     }
 
     @Test

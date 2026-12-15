@@ -24,6 +24,12 @@ is resolved, so chat-only commitments do not get lost.
   delete `KitsConfigLoader`, `ConfigMigrator`, `ConfigSchema`).
 - Delete `ConfigUpdater` and `CoreConfigLoader` once their callers are gone.
 - Versioned migrations and `.bak` pruning for every managed file.
+- `kits/config.yml` publickits decision (3e-1): the managed path keeps the template merge, so
+  bundled public kit definitions are re-added on upgrade. The old upgrade replaced the whole
+  section with the user's copy and silently dropped them. Cost: a kit deleted on purpose comes
+  back after an upgrade. 3e-2's loader (which sees the before/after trees) should log each
+  re-added id at info level; a migration cannot, since steps are version-pinned and never read
+  the live template.
 
 ## Step 5
 
