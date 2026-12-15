@@ -1,0 +1,64 @@
+# Citizens practice-bot smoke report (2026-12-15)
+
+Worktree: `C:\Projects\.worktrees\pvp-core-citizens-bot` (branch `feat/citizens-practice-bot`)
+Code under test: HEAD at run time `2e20cee` (+ Task 8 docs commit)
+Server: `C:\Tools\global-test-server-26.3` (Leaf 26.3-39, Java 25, MC 26.3, offline)
+Jars at run time: Citizens 2.0.45-b4282 (SHA-256 `DE04E9C1...3746C8` verified), LoginCore 1.0.0,
+PacketEvents 2.14.0, BetterModel 3.8.0, WorldGuard 7.0.20, WorldEdit 7.4.6, Multiverse-Core 5.8.2,
+battlegrounds-core, Craftwire 0.11.2, DeveloperMCP 2.0.0, MinecraftMcp 0.1.0, pvp-core (worktree shadowJar).
+Pre-task8 snapshot: `baselines\pre-task8-20261215-092642` (not deleted).
+
+The pvp-core jar was built from this worktree (`./gradlew shadowJar`) and copied to `plugins\pvp-core-1.0.0.jar`
+(`TestServer.ps1 deploy pvp-core` builds from the main repo, which does not have this branch). The server
+definitely ran the new code: the `bot backend Citizens (...)` log line exists only in this branch.
+
+## Matrix
+
+| # | Row | Result | Measured value | Method |
+|---|---|---|---|---|
+| 1 | Backend selection | **PASS** | log: `practice: bot backend Citizens (Citizens 2.0.45-SNAPSHOT (build 4282); Citizens is installed and supported)`; entity `net.citizensnpcs.nms.v26_3_R1.entity.EntityHumanNPC$PlayerNPC`, `isCraftPlayer=true`, NPC spawned, registry 1 | plugin-bot owner `OwnerT8` joined, registered, `/practice void`, GUI slot 11 summon; `server_eval` inspection |
+| 2 | Identity: not in onlinePlayers / player list | **PASS** | `onlinePlayersContains=false`, player-list name absent (`onlineNames=[OwnerT8]`) | `server_eval` |
+| 2b | Visibility: owner sees, second viewer does not, late joiner hidden | **PASS** | late-joining viewer `Viewer4`: `canSee=false`; owner `canSee=true` | `server_eval` after `bot_spawn` of a second viewer |
+| 3a | Sword, no armor | **PASS** | 20 -> 12 = **8.0** | owner gameplay swing (`bot_action attack`), armor cleared, regear off |
+| 3b | Full netherite | **PASS** | 20 -> 17.888 = **2.112** | same swing method |
+| 3c | Netherite + Protection IV | **PASS** | 20 -> 19.23968 = **0.76032** (expected 0.7603) | same |
+| 3d | Shield front, raised 8 ticks | **PASS** | **0** | use-item remaining set to 72000-8 in eval, swing via gameplay |
+| 3e | Shield front, 2 ticks warmup | **PASS** | **8** (remaining 72000 at set; a block would need >=5 elapsed ticks) | same |
+| 3f | Shield from behind | **NOT VERIFIABLE** | measured **0** (blocked); no-shield control from the same position = **8** | the bot calls `faceNearestThreat` every tick and always faces its owner, so a true "behind" hit cannot be produced with this bot; the 0 is the shield blocking, not a failed swing |
+| 3g | Axe vs shield | **PARTIAL** | shield genuinely blocking: hit **blocked (0)**, `isShieldStunned=true`, `shieldDisabledUntilTick - now = 99` ticks; follow-up hit while stunned connected for **1.692** (bot kit armor present) | when the shield was only tracked (not actually using), an axe hit went through for 10 and still stunned |
+| 3h | Totem offhand, lethal | **PARTIAL** | health 1 -> attack -> absorption **8**, health 1 (then regen 2); offhand still holds a totem (auto-totem refill), reserve count unchanged at read | `server_eval` + gameplay swing |
+| 3i | Spear | **N/A** | no `SPEAR` material in 26.3 | per plan |
+| 4 | LoginCore acceptance | **PASS** | with LoginCore: sword/no-armor = **8.0**; without LoginCore jar (restart): same conditions = **8.0** | jar removed/restored around restarts |
+| 5 | Hurt flash | **PASS (packet level)** | unblocked hit: server `lastHurtFlashTick` advanced and hidden client's bot entity `hurtTime` became **10** right after the hit; fully blocked hit: `hurtTime` stayed **0**, no flash tick marked | hidden Craftwire client `T8Client` as owner; no video recording captured |
+| 6 | Cleanup / no playerdata | **PASS** | 5 spawn/despawn cycles: entity invalid after each remove, registry 1 -> 0 each time, tracked bots 0 at end, no `playerdata/*.dat`, `stats/*.json`, `advancements/*.json` for any NPC UUID | `server_eval` loop over the bridge |
+| 7 | Cost sanity (8 NPCs) | **PASS** | `server_info` MSPT **0.54**, TPS **20/20/20/20**; 20 s `profile`: busy 31 %, Citizens 19.1 % of samples, pvp-core 0.8 % (budget < 20 MSPT) | 8 PLAYER NPCs created via eval, then destroyed |
+| 8 | Fallback without Citizens | **PASS** | log: `practice: bot backend Mannequin (Citizens is not installed)`; entity `CraftMannequin`, valid; took damage (weak swing 1.69); cleanup -> bots 0, sessions 0 | Citizens jar removed, restart, practice summon; Citizens restored afterwards |
+
+## Deviations / notes
+
+- Test server is Leaf **26.3-39** with 11 jars (plan text says 26.3-27 / 8-plugin stack): environment drift, not a code issue.
+- Deploy adapted: jar built in the worktree and copied, since `TestServer.ps1 deploy pvp-core` builds the main repo.
+- Shield-from-behind is untestable because the bot always faces its owner (`faceNearestThreat`). The expectation in the plan (8) could not be confirmed or refuted.
+- Exact "axe -> next hit 8" and "totem consumed" values were obscured by the bot's own regear/auto-totem and by weak swings after teleports. The base unarmored value (8.0) is pinned by row 3a.
+- Hurt flash was verified by client-side `hurtTime` (the state that renders the red flash), not by video frames. No `record` output was captured.
+- Observed once: the very first Citizens NPC's entity was `DISCARDED` ~45 ticks after spawn while the NPC respawned a same-UUID entity, leaving `PracticeBot` holding a stale `LivingEntity` (fails closed; matches the deferred Task 4 review minor 3). Subsequent spawns stayed valid (463+ ticks) and 5-cycle cleanup was clean.
+- Chunk tickets released: not directly measured (no ticket query used); entity/registry checks were clean.
+
+## Exceptions captured (Task 9 input, not fixed)
+
+From the server's exception group store during this run (first seen earlier than the restart, so timestamps are not all from the matrix run):
+
+| Exception | Origin | Note |
+|---|---|---|
+| `NullPointerException: getEntity(...) must not be null` | `BetterModel-3.8.0-paper.jar // kr.toxicity.model.bukkit.manager.EntityManager$standardListener$1.damage(EntityManager.kt:148)` | BetterModel damage listener on an NPC entity |
+| `NullPointerException: Cannot invoke "org.bukkit.entity.Entity.getWorld()" because "entity" is null` | `worldguard-bukkit-7.0.20.jar // com.sk89q.worldguard.bukkit.listener.RegionFlagsListener.onEntityDamage(RegionFlagsListener.java:119)` | WorldGuard |
+| `NullPointerException: Cannot invoke "org.bukkit.entity.Entity.getWorld()" because "defender" is null` | `worldguard-bukkit-7.0.20.jar // com.sk89q.worldguard.bukkit.listener.WorldGuardEntityListener.onEntityDamage(WorldGuardEntityListener.java:389)` | WorldGuard |
+| `NullPointerException: location cannot be null` | `Citizens-2.0.45-b4282.jar // net.citizensnpcs.npc.CitizensNPC.spawn(CitizensNPC.java:298)` | Citizens NPC spawn |
+
+No pvp-core stack frame appears in any of these; they are third-party issues.
+
+## Final server state
+
+Server running: Leaf 26.3-39, Citizens 2.0.45-b4282 **present**, LoginCore present, packetevents 2.14.0,
+pvp-core (worktree build). No bots, clients or practice sessions left. Snapshot `pre-task8-20261215-092642`
+kept; no snapshots deleted.
