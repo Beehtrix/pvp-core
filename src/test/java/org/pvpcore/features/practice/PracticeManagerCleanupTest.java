@@ -49,12 +49,21 @@ class PracticeManagerCleanupTest {
         assertTrue(manager.start(aPlayer, PracticeMode.LOCAL));
         assertTrue(manager.start(bPlayer, PracticeMode.LOCAL));
         UUID a = aPlayer.getUniqueId(), b = bPlayer.getUniqueId();
+        // Order-independent: throw on the first hook call whatever its id, because
+        // ConcurrentHashMap iteration order over random UUIDs is not controlled.
+        int[] hookCalls = {0};
         manager.setSessionEndHook(id -> {
-            if (id.equals(a)) {
+            hookCalls[0]++;
+            if (hookCalls[0] == 1) {
                 throw new IllegalStateException("boom");
             }
         });
-        manager.endAll(EndReason.RELOAD);
+        // QUIT, not RELOAD: the return teleport would hit MockBukkit's unimplemented
+        // teleportAsync and abort the test as skipped instead of failing it.
+        manager.endAll(EndReason.QUIT);
+        // A non-isolating endAll aborts on the first throw, so it calls the hook once
+        // no matter which session is visited first; isolation calls it for both.
+        assertEquals(2, hookCalls[0], "endAll must visit every session despite a hook failure");
         assertNull(manager.session(a));
         assertNull(manager.session(b));
     }
@@ -65,6 +74,9 @@ class PracticeManagerCleanupTest {
         Location target = player.getLocation().clone().add(5, 0, 5);
         player.teleport(target);
         assertTrue(manager.start(player, PracticeMode.LOCAL));
+        // Move away so the landed-location assertion below is meaningful: only the
+        // return teleport (not the setup) can put the player back at target.
+        player.teleport(target.clone().add(10, 0, 0));
         PracticeSession session = manager.session(player.getUniqueId());
         PracticeBot bot = new PracticeBot(UUID.randomUUID(), new RecordingBody(player), null);
         session.setBot(bot);
