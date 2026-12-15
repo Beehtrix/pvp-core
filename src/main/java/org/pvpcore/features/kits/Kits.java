@@ -18,7 +18,6 @@
  */
 
 package org.pvpcore.features.kits;
-import org.pvpcore.config.ConfigFiles;
 
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.commands.kits.impl.features.RegearCommand;
@@ -38,8 +37,6 @@ public final class Kits implements PvPCoreModule {
     /** why: legacy public field shim retained for external/legacy compatibility (handled last); internal code uses context storage manager. */
     @Deprecated
     public static volatile StorageManager storageManager; // why: async keep-alive fallback reads this outside the main thread.
-    // volatile: reload() reads the file on an async thread and the main thread reads it on every use.
-    static volatile org.bukkit.configuration.file.FileConfiguration config; // why: static config cache retained for legacy static config access and async reload compatibility.
     static java.nio.file.Path configFile; // why: static config path retained for legacy static config-file access.
     static volatile KitsContext context; // why: static context pointer retained for legacy static context access and module lifecycle compatibility.
     BackupManager backupManager;
@@ -58,27 +55,10 @@ public final class Kits implements PvPCoreModule {
         return context;
     }
 
-    /** @deprecated why: legacy static config accessor; delegate to {@link KitsContext#config()} as the single source. */
-    @Deprecated
-    public static org.bukkit.configuration.file.FileConfiguration config() {
-        KitsContext ctx = context;
-        if (ctx != null && ctx.config() != null) {
-            return ctx.config();
-        }
-        return config;
-    }
-    /** why: legacy static config setter retained for external/legacy compatibility and config loading paths. */
-    public static void setConfig(org.bukkit.configuration.file.FileConfiguration c) {
-        config = c;
-        KitsContext ctx = context;
-        if (ctx != null) ctx.setConfig(c);
-    }
-
     /** why: legacy static module-disabled gate retained for external/legacy compatibility; internal callers prefer context-aware checks. */
     public static boolean disabled(CommandSender sender) {
         KitsContext ctx = context;
-        org.bukkit.configuration.file.FileConfiguration cfg = ctx != null ? ctx.config() : config;
-        if (cfg != null && cfg.getBoolean("enabled", false)) {
+        if (ctx != null && ctx.isEnabled()) {
             return false;
         }
         Lang lang = ctx != null ? ctx.lang() : null;
@@ -98,31 +78,6 @@ public final class Kits implements PvPCoreModule {
     /** why: legacy static config-file accessor retained for external/legacy compatibility and config loading paths. */
     public static java.nio.file.Path getConfigFile() {
         return configFile != null ? configFile : (context != null ? context.configFile() : null);
-    }
-
-    /** why: legacy static config save shim retained for external/legacy compatibility; prefer context save methods. */
-    public static void saveConfig() {
-        org.bukkit.configuration.file.FileConfiguration cfg = config();
-        java.nio.file.Path file = getConfigFile();
-        if (cfg == null || file == null) return;
-        try {
-            ConfigFiles.write(cfg, file);
-        } catch (java.io.IOException e) {
-            if (plugin != null) plugin.getLogger().severe("Failed to save Kits config: " + e.getMessage());
-        }
-    }
-
-    /** why: legacy static config reload shim retained for external/legacy compatibility; prefer context/config reload flows. */
-    public static void reloadConfig() {
-        java.nio.file.Path file = getConfigFile();
-        if (file == null) return;
-        try {
-            org.bukkit.configuration.file.FileConfiguration loaded = ConfigFiles.read(file);
-            config = loaded;
-            if (context != null) context.setConfig(loaded);
-        } catch (java.io.IOException e) {
-            if (plugin != null) plugin.getLogger().severe("Failed to reload Kits config: " + e.getMessage());
-        }
     }
 
     /** why: legacy static regear command accessor retained for external/legacy compatibility; prefer {@link KitsContext#regearCommand()}. */
@@ -154,7 +109,7 @@ public final class Kits implements PvPCoreModule {
     }
 
     /**
-     * Re-applies Kits/config.yml without tearing down storage, caches, or the player
+     * Re-applies kits/config.yml without tearing down storage, caches, or the player
      * data. Safe to call from /pvp-core reload. Does not re-run the v1/v2 -> v3
      * migration; that stays a one-time operation at startup.
      */
@@ -162,7 +117,6 @@ public final class Kits implements PvPCoreModule {
         LIFECYCLE.reload();
     }
 
-    public org.bukkit.configuration.file.FileConfiguration getConfig() { return config(); }
     public java.util.logging.Logger getLogger() { return plugin.getLogger(); }
     public org.bukkit.Server getServer() { return plugin.getServer(); }
     public java.io.File getDataFolder() { return plugin.getDataFolder(); }

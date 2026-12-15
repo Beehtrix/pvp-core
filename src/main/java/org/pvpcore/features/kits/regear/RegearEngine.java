@@ -2,13 +2,13 @@ package org.pvpcore.features.kits.regear;
 
 import org.bukkit.Material;
 import org.bukkit.block.Container;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.BundleMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.pvpcore.config.core.CoreConfig;
+import org.pvpcore.config.kits.KitsSettings;
 import org.pvpcore.features.kits.KitContents;
 import org.pvpcore.util.kits.Lang;
 
@@ -37,7 +37,7 @@ public final class RegearEngine {
         static Result skippedResult() { return new Result(false, false, 0); }
     }
 
-    public static Result apply(Player player, ItemStack[] kit, FileConfiguration config) {
+    public static Result apply(Player player, ItemStack[] kit, KitsSettings config) {
         if (player == null || player.isDead() || kit == null || config == null) return Result.skippedResult();
         RegearRules rules = RegearRules.parse(config);
         ItemStack[] current = KitContents.copy(player.getInventory().getContents());

@@ -151,7 +151,7 @@ public final class CustomizeService {
 
     private static CustomizeRules liveRules() {
         KitsContext context = Kits.context();
-        return CustomizeRules.parse(context == null || context.config() == null
-                ? null : context.config().getConfigurationSection("customize"));
+        return context == null || context.settings() == null
+                ? CustomizeRules.parse(null) : context.settings().customize();
     }
 }

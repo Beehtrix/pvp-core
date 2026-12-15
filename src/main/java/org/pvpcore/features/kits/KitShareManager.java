@@ -66,9 +66,7 @@ public class KitShareManager {
     }
 
     private int maxConfiguredSlots() {
-        org.bukkit.configuration.file.FileConfiguration cfg = context.config();
-        int configured = cfg == null ? 9 : cfg.getInt("kits.max-slots", 9);
-        return Math.max(1, Math.min(99, configured));
+        return context.maxKits();
     }
 
     public List<String> getKitSlots(Player p) {

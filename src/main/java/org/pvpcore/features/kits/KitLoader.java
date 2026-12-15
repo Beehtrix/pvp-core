@@ -32,8 +32,8 @@ final class KitLoader {
         this.sessions = java.util.Objects.requireNonNull(sessions, "sessions");
     }
 
-    private org.bukkit.configuration.file.FileConfiguration config() {
-        return context.config();
+    private org.pvpcore.config.kits.KitsSettings settings() {
+        return context.settings();
     }
 
     private Lang lang() {
@@ -62,7 +62,7 @@ final class KitLoader {
             SoundManager.playFailure(player);
             return true;
         }
-        int cooldownSeconds = KitLoadPolicy.from(config()).cooldownSeconds();
+        int cooldownSeconds = KitLoadPolicy.from(settings()).cooldownSeconds();
         if (cooldownSeconds > 0) {
             Long last = lastLoudLoadAt.get(player.getUniqueId());
             if (last != null) {
@@ -82,7 +82,7 @@ final class KitLoader {
             return false;
         }
         boolean loud = notFoundMessage != null;
-        KitLoadPolicy policy = KitLoadPolicy.from(config());
+        KitLoadPolicy policy = KitLoadPolicy.from(settings());
         if (loud && loudLoadBlocked(player)) {
             return false;
         }
@@ -127,7 +127,7 @@ final class KitLoader {
             afterLoad.run();
         }
         SoundManager.playSuccess(player);
-        KitItemSupport.applyLoadEffects(player, isEnderChest, config());
+        KitItemSupport.applyLoadEffects(player, isEnderChest, settings());
         if (loud) {
             lastLoudLoadAt.put(player.getUniqueId(), System.currentTimeMillis());
         }

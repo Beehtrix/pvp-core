@@ -57,10 +57,10 @@ public class JoinListener implements Listener {
             return;
         }
         Player player = e.getPlayer();
-        var config = kits.config();
+        org.pvpcore.config.kits.KitsSettings config = kits.settings();
 
         if (player.hasPermission("perplayerkit.admin") && config != null
-                && config.getBoolean("updates.notify-admins-on-join", true)) {
+                && config.bool("updates.notify-admins-on-join", true)) {
             updateChecker.sendUpdateMessage(player);
         }
 
@@ -71,14 +71,14 @@ public class JoinListener implements Listener {
         }
 
         // Check if MOTD is enabled and send MOTD messages
-        if (config != null && config.getBoolean("motd.enabled")) {
+        if (config != null && config.bool("motd.enabled", false)) {
             List<Component> motdMessages = new ArrayList<>();
             if (kits.lang() != null) {
                 kits.lang().rawList("motd.message").forEach(message -> motdMessages.add(TextUtil.parse(message)));
             }
 
             // Delay for sending the MOTD
-            long delaySeconds = config.getLong("motd.delay-seconds");
+            long delaySeconds = config.longValue("motd.delay-seconds", 0L);
             BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 pendingMotds.remove(uuid);
                 if (player.isOnline() && kits.broadcastManager() != null) {

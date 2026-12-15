@@ -6,7 +6,6 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Material;
-import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
@@ -125,9 +124,8 @@ public final class EnchantmentEditorPage extends GuiScreen {
     }
 
     private static CustomizeRules rulesOf(GUI gui) {
-        ConfigurationSection section = gui == null || gui.kits() == null || gui.kits().config() == null
-                ? null : gui.kits().config().getConfigurationSection("customize");
-        return CustomizeRules.parse(section);
+        return gui == null || gui.kits() == null || gui.kits().settings() == null
+                ? CustomizeRules.parse(null) : gui.kits().settings().customize();
     }
 
     private static void send(GUI gui, Player player, String key) {

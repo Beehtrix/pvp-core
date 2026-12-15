@@ -129,8 +129,8 @@ public final class CustomizePage extends GuiScreen {
     }
 
     private static CustomizeRules rulesOf(GUI gui) {
-        return CustomizeRules.parse(gui == null || gui.kits() == null || gui.kits().config() == null
-                ? null : gui.kits().config().getConfigurationSection("customize"));
+        return gui == null || gui.kits() == null || gui.kits().settings() == null
+                ? CustomizeRules.parse(null) : gui.kits().settings().customize();
     }
 
     private static void send(GUI gui, Player player, String key) {

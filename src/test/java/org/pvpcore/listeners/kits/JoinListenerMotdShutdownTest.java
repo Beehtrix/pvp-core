@@ -77,7 +77,7 @@ class JoinListenerMotdShutdownTest {
         config.set("enabled", true);
         config.set("motd.enabled", true);
         config.set("motd.delay-seconds", 1);
-        kits.setConfig(config);
+        kits.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(config));
         kits.setLang(new MotdLang(plugin));
         RecordingBroadcastManager broadcasts = new RecordingBroadcastManager(kits);
         kits.setBroadcastManager(broadcasts);

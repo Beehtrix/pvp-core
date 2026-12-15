@@ -47,6 +47,8 @@ Defaults in one source, validation tests, build guard. Items:
 - Mechanic settings still read through `getConfig()` directly: clumps,
   custompearlvelocity, legacyprojectiles, nospread.
 - Regear and kit-room config fallbacks.
+- `LegacyKitsImport` still reads raw YAML; migrate or retire once no pre-merge
+  installs remain.
 - Route migration diagnostics through the codec warning channel (one logging path).
 
 ## Deferred

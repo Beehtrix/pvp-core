@@ -34,7 +34,7 @@ class GuiCompletionNullManagerTest {
         KitsContext active = new KitsContext(plugin);
         YamlConfiguration activeConfig = new YamlConfiguration();
         activeConfig.set("enabled", true);
-        active.setConfig(activeConfig);
+        active.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(activeConfig));
         KitsCommands.setActiveKits(active); // enabled, kitManager() null
         player = server.addPlayer("Sender");
     }
@@ -62,7 +62,7 @@ class GuiCompletionNullManagerTest {
         KitsContext context = new KitsContext(plugin);
         YamlConfiguration config = new YamlConfiguration();
         config.set("enabled", true);
-        context.setConfig(config);
+        context.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(config));
         KitManager km = new KitManager(context);
         context.setKitManager(km);
         KitsCommands.setActiveKits(context);

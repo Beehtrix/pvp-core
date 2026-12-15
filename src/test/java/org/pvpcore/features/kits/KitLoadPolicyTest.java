@@ -1,7 +1,7 @@
 package org.pvpcore.features.kits;
 
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import org.pvpcore.config.kits.KitsSettingsTestSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -11,25 +11,35 @@ class KitLoadPolicyTest {
 
     @Test
     void defaultsAreFiveSecondsAndDropOverflow() {
-        KitLoadPolicy policy = KitLoadPolicy.from(new YamlConfiguration());
+        KitLoadPolicy policy = KitLoadPolicy.from(KitsSettingsTestSupport.empty());
         assertEquals(5, policy.cooldownSeconds());
         assertTrue(policy.overflowDrop());
     }
 
     @Test
     void destroyOverflowAndZeroCooldownParse() {
-        YamlConfiguration yaml = new YamlConfiguration();
-        yaml.set("kits.load-cooldown-seconds", 0);
-        yaml.set("kits.load-overflow", "destroy");
-        KitLoadPolicy policy = KitLoadPolicy.from(yaml);
+        KitLoadPolicy policy = KitLoadPolicy.from(KitsSettingsTestSupport.of("""
+                kits:
+                  load-cooldown-seconds: 0
+                  load-overflow: destroy
+                """));
         assertEquals(0, policy.cooldownSeconds());
         assertFalse(policy.overflowDrop());
     }
 
     @Test
     void negativeCooldownClampsToZero() {
-        YamlConfiguration yaml = new YamlConfiguration();
-        yaml.set("kits.load-cooldown-seconds", -30);
-        assertEquals(0, KitLoadPolicy.from(yaml).cooldownSeconds());
+        KitLoadPolicy policy = KitLoadPolicy.from(KitsSettingsTestSupport.of("""
+                kits:
+                  load-cooldown-seconds: -30
+                """));
+        assertEquals(0, policy.cooldownSeconds());
+    }
+
+    @Test
+    void missingSettingsUseTheOldDefaults() {
+        KitLoadPolicy policy = KitLoadPolicy.from(null);
+        assertEquals(5, policy.cooldownSeconds());
+        assertTrue(policy.overflowDrop());
     }
 }
