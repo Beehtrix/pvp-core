@@ -216,7 +216,7 @@ public final class PracticeBot {
     private void applyRegen() {
         long now = Bukkit.getCurrentTick();
         double maxHealth = body.maxHealth();
-        body.pinVanillaRegen(settings.isNaturalRegen());
+        body.pinVanillaRegen();
         if (BotDecisions.regenDue(settings.isNaturalRegen(), body.health(),
                 maxHealth, now, nextRegenTick)) {
             body.setHealth(Math.min(maxHealth, body.health() + 1));

@@ -50,7 +50,7 @@ class PracticeBotTest {
         assertTrue(bot.beginRespawn());
     }
 
-    @Test void regenTickForwardsTheNaturalRegenSetting() {
+    @Test void regenTickPinsVanillaRegenEveryTick() {
         Player player = server.addPlayer();
         RecordingBody body = new RecordingBody(player);
         PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
@@ -58,9 +58,32 @@ class PracticeBotTest {
         bot.setSettings(settings);
         settings.setNaturalRegen(false);
         bot.tick();
-        assertEquals(Boolean.FALSE, body.lastRegenPin);
+        assertEquals(17, player.getFoodLevel());
+        assertEquals(0f, player.getSaturation(), 1e-9);
+        assertEquals(1, body.regenPins);
+        player.setFoodLevel(20);
+        player.setSaturation(5f);
         settings.setNaturalRegen(true);
         bot.tick();
-        assertEquals(Boolean.TRUE, body.lastRegenPin);
+        assertEquals(17, player.getFoodLevel());   // the toggle does not stop the pin
+        assertEquals(0f, player.getSaturation(), 1e-9);
+        assertEquals(2, body.regenPins);
+    }
+
+    @Test void pluginRegenStillHealsWhenNaturalRegenIsOn() {
+        Player player = server.addPlayer();
+        player.setHealth(10.0);
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        bot.setSettings(new BotSettings(PracticeConfig.from(new YamlConfiguration())));
+        bot.tick();
+        assertEquals(11.0, player.getHealth(), 1e-9);
+    }
+
+    @Test void pinnedFoodBlocksVanillaRegenWithoutStarving() {
+        Player player = server.addPlayer();
+        PracticeBotBody.pinFood(player);
+        assertEquals(17, player.getFoodLevel());   // below the >=18 regen threshold
+        assertEquals(0f, player.getSaturation(), 1e-9); // above the food-0 starvation branch
     }
 }

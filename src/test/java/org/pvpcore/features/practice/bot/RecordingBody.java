@@ -28,7 +28,7 @@ public final class RecordingBody implements PracticeBotBody {
     public boolean activeItemIsShield;
     public int activeItemUsedTicks;
     public EquipmentSlot lastUsed;
-    public Boolean lastRegenPin;
+    public int regenPins;
 
     public RecordingBody(LivingEntity entity) {
         this.current = entity;
@@ -68,7 +68,12 @@ public final class RecordingBody implements PracticeBotBody {
         activeItemUsedTicks = 0;
     }
 
-    @Override public void pinVanillaRegen(boolean value) { lastRegenPin = value; }
+    @Override public void pinVanillaRegen() {
+        regenPins++;
+        if (current instanceof Player player) {
+            PracticeBotBody.pinFood(player);
+        }
+    }
 
     @Override public boolean hasActiveShield() { return activeItemIsShield; }
 

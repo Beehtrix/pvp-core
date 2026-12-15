@@ -58,8 +58,20 @@ public interface PracticeBotBody {
 
     /**
      * Pins vanilla natural regen off for backends that run a real player food
-     * tick. No-op by default (Mannequin has no food tick).
+     * tick. No-op by default (Mannequin has no food tick). Applied every tick,
+     * independent of the natural-regen setting: the plugin's own regen stays
+     * the only heal source.
      */
-    default void pinVanillaRegen(boolean naturalRegen) {
+    default void pinVanillaRegen() {
+    }
+
+    /**
+     * Pins a player's vanilla natural regen off without starving it: regen
+     * needs food >= 18 (and saturation for the fast path) while starvation only
+     * starts at food 0, so food 17 with no saturation is safe.
+     */
+    static void pinFood(Player player) {
+        player.setFoodLevel(17);
+        player.setSaturation(0f);
     }
 }
