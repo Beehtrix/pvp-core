@@ -21,6 +21,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,19 +54,27 @@ class PracticeBotSeamTest {
         assertEquals(threat, body.lastLookAt);
     }
 
-    @Test void blockingIsReadFromTheBodyNotABelief() {
+    @Test void blockingIsReadFromTheBodyAtTheBlockDelayBoundary() {
         Player player = server.addPlayer();
         RecordingBody body = new RecordingBody(player);
         PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
-        body.blocking = true;  assertTrue(bot.isBlockingTracked());
-        body.blocking = false; assertFalse(bot.isBlockingTracked());
+        body.activeItemIsShield = true;
+        body.activeItemUsedTicks = PracticeBot.SHIELD_BLOCK_DELAY_TICKS - 1;
+        assertFalse(bot.isBlockingTracked());
+        body.activeItemUsedTicks = PracticeBot.SHIELD_BLOCK_DELAY_TICKS;
+        assertTrue(bot.isBlockingTracked());
+        body.activeItemIsShield = false;
+        assertFalse(bot.isBlockingTracked());
     }
 
     @Test void shieldHandPrefersOffhandThenMainhand() {
         Player player = server.addPlayer();
-        player.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
         RecordingBody body = new RecordingBody(player);
         PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        assertNull(bot.shieldHand());
+        player.getEquipment().setItemInMainHand(new ItemStack(Material.SHIELD));
+        assertEquals(EquipmentSlot.HAND, bot.shieldHand());
+        player.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
         assertEquals(EquipmentSlot.OFF_HAND, bot.shieldHand());
     }
 
@@ -151,7 +160,21 @@ class PracticeBotSeamTest {
             @Override public String unavailableDetail() { return ""; }
             @Override public PracticeBot spawn(org.pvpcore.features.practice.model.PracticeSession session) { return null; }
             @Override public void remove(PracticeBot b) { }
-            @Override public void setUsingShield(PracticeBot b, boolean using) { uses.add(using); }
+            // Both real bridges start/stop use on the resolved hand; model that here.
+            @Override public void setUsingShield(PracticeBot b, boolean using) {
+                uses.add(using);
+                if (b == null || b.body() == null) {
+                    return;
+                }
+                if (using) {
+                    EquipmentSlot hand = b.shieldHand();
+                    if (hand != null) {
+                        b.body().startUsing(hand);
+                    }
+                } else {
+                    b.body().stopUsing();
+                }
+            }
             // nudge models the pinned bridge contract: it ensures the shield is active.
             @Override public void nudgeActiveItem(PracticeBot b) { if (b != null) { b.ensureShieldActive(); } }
             @Override public void hideBotFrom(PracticeBot b, Player viewer) { }
@@ -171,6 +194,41 @@ class PracticeBotSeamTest {
         assertEquals(replacement.getUniqueId(), bot.entityUuid());
     }
 
+    @Test void externallyClearedShieldIsRestartedOnTheNextTick() {
+        Player player = server.addPlayer();
+        player.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        bot.setSettings(new BotSettings(PracticeConfig.from(new YamlConfiguration())));
+        List<Boolean> uses = new ArrayList<>();
+        bot.setBridge(recordingBridge(uses));
+        bot.tick();
+        assertEquals(List.of(true), uses);
+        assertEquals(EquipmentSlot.OFF_HAND, body.lastUsed);
+        assertTrue(body.activeItemIsShield);
+        body.activeItemIsShield = false;                 // totem pop / expiry / external clear
+        body.activeItemUsedTicks = 0;
+        bot.tick();
+        assertEquals(List.of(true, true), uses);         // restarted instead of staying lowered
+        assertTrue(body.activeItemIsShield);
+        assertEquals(0, body.activeItemUsedTicks);       // the block delay restarts with the use
+    }
+
+    @Test void alreadyActiveShieldKeepsItsBlockProgress() {
+        Player player = server.addPlayer();
+        player.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        bot.setSettings(new BotSettings(PracticeConfig.from(new YamlConfiguration())));
+        List<Boolean> uses = new ArrayList<>();
+        bot.setBridge(recordingBridge(uses));
+        bot.tick();
+        body.activeItemUsedTicks = PracticeBot.SHIELD_BLOCK_DELAY_TICKS - 1;
+        bot.tick();
+        assertEquals(List.of(true), uses);              // no restart while the shield is active
+        assertEquals(PracticeBot.SHIELD_BLOCK_DELAY_TICKS - 1, body.activeItemUsedTicks);
+    }
+
     @Test void bodyRecreationReRaisesTheShield() {
         Player player = server.addPlayer();
         player.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
@@ -181,15 +239,16 @@ class PracticeBotSeamTest {
         bot.setBridge(recordingBridge(uses));
         bot.tick();
         assertEquals(List.of(true), uses);
-        body.blocking = true;
+        body.activeItemUsedTicks = PracticeBot.SHIELD_BLOCK_DELAY_TICKS;
         assertTrue(bot.isBlockingTracked());
         Player replacement = server.addPlayer();
         replacement.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
         body.rebind(replacement);                       // the same-bot recreation the rebinder handles
-        body.blocking = false;                          // a recreated entity carries no active item
         bot.onBodyRecreated();
-        assertFalse(bot.isBlockingTracked());
+        assertFalse(bot.isBlockingTracked());           // the recreated entity carries no active item
         bot.tick();
         assertEquals(List.of(true, true), uses);        // re-raised instead of suppressed by stale state
+        assertTrue(body.activeItemIsShield);
+        assertEquals(0, body.activeItemUsedTicks);
     }
 }

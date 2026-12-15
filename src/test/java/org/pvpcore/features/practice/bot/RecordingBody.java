@@ -1,25 +1,32 @@
 package org.pvpcore.features.practice.bot;
 
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
 
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
-/** Shared test body delegating to a mutable entity; {@link #rebind} simulates entity recreation. */
+/**
+ * Shared test body delegating to a mutable entity; {@link #rebind} simulates entity
+ * recreation. Active-item state is simulated for the seam PracticeBot reads: a shield
+ * use with an elapsed tick count that only the bridge's start/stop calls can change.
+ */
 public final class RecordingBody implements PracticeBotBody {
 
     public LivingEntity current;
     public final Set<UUID> hidden = new HashSet<>();
     public final Set<UUID> shown = new HashSet<>();
     public Location lastLookAt;
-    public boolean blocking;
+    public boolean activeItemIsShield;
+    public int activeItemUsedTicks;
     public EquipmentSlot lastUsed;
     public Boolean lastRegenPin;
 
@@ -27,8 +34,11 @@ public final class RecordingBody implements PracticeBotBody {
         this.current = entity;
     }
 
+    /** Simulates entity recreation: the replacement entity carries no active item. */
     public void rebind(LivingEntity entity) {
         this.current = entity;
+        activeItemIsShield = false;
+        activeItemUsedTicks = 0;
     }
 
     @Override public LivingEntity entity() { return current; }
@@ -42,9 +52,30 @@ public final class RecordingBody implements PracticeBotBody {
     @Override public double maxHealth() { return current.getMaxHealth(); }
     @Override public AttributeInstance attribute(Attribute attribute) { return current.getAttribute(attribute); }
     @Override public void lookAt(Location target) { lastLookAt = target; }
-    @Override public void startUsing(EquipmentSlot slot) { lastUsed = slot; }
-    @Override public void stopUsing() { }
-    @Override public boolean isActivelyBlocking() { return blocking; }
+
+    /** Mirrors a real body: using the held item makes it the active item, from tick 0. */
+    @Override
+    public void startUsing(EquipmentSlot slot) {
+        lastUsed = slot;
+        ItemStack held = slot == null || equipment() == null ? null : equipment().getItem(slot);
+        activeItemIsShield = held != null && held.getType() == Material.SHIELD;
+        activeItemUsedTicks = 0;
+    }
+
+    @Override
+    public void stopUsing() {
+        activeItemIsShield = false;
+        activeItemUsedTicks = 0;
+    }
+
+    @Override public boolean hasActiveShield() { return activeItemIsShield; }
+
+    /** Same elapsed rule as the production default, driven by the simulated used ticks. */
+    @Override
+    public boolean isActivelyBlocking() {
+        return activeItemIsShield && activeItemUsedTicks >= PracticeBot.SHIELD_BLOCK_DELAY_TICKS;
+    }
+
     @Override public void hideFrom(Player viewer) { hidden.add(viewer.getUniqueId()); }
     @Override public void showTo(Player viewer) { shown.add(viewer.getUniqueId()); }
     @Override public void remove() { }
