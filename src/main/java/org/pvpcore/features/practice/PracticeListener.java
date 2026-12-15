@@ -148,14 +148,15 @@ public final class PracticeListener implements Listener {
                 return;
             }
             long now = Bukkit.getCurrentTick();
-            if (!HurtFlash.withinWindow(now, bot.lastHurtFlashTick())) {
+            if (!HurtFlash.canFlash(now, bot.lastHurtFlashTick())) {
                 return;
             }
-            bot.markHurtFlash(now);
             Location source = damageLocation(event);
             Location botLocation = bot.entity() == null ? null : bot.entity().getLocation();
-            float yaw = source == null ? 0f : HurtFlash.yawFrom(botLocation, source);
-            manager.flashHurt(bot, yaw);
+            float yaw = HurtFlash.yawFrom(botLocation, source);
+            if (manager.flashHurt(bot, yaw)) {
+                bot.markHurtFlash(now);
+            }
         } catch (Throwable failure) {
             if (!hurtFlashFailureLogged) {
                 hurtFlashFailureLogged = true;

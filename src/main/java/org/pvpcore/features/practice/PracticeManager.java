@@ -65,12 +65,12 @@ public final class PracticeManager {
         this.hurtFlashSink = sink;
     }
 
-    /** Relays a hurt flash to the bot's owner; no-op without a sink or session. */
-    public void flashHurt(PracticeBot bot, float yaw) {
+    /** Relays a hurt flash to the bot's owner; false without a sink, session or delivery. */
+    public boolean flashHurt(PracticeBot bot, float yaw) {
         if (hurtFlashSink == null || bot == null || sessionOfBot(bot.uuid()) == null) {
-            return;
+            return false;
         }
-        hurtFlashSink.flash(bot, yaw);
+        return hurtFlashSink.flash(bot, yaw);
     }
 
     public void setSessionEndHook(java.util.function.Consumer<UUID> hook) {

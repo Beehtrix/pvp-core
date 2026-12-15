@@ -17,18 +17,26 @@ class HurtFlashTest {
     }
 
     @Test
-    void yawUsesFacingConvention() {
-        Location bot = new Location(null, 0, 0, 0);
-        assertEquals(0f, HurtFlash.yawFrom(bot, new Location(null, 0, 0, 1)), 1e-4);    // south +Z
-        assertEquals(90f, HurtFlash.yawFrom(bot, new Location(null, -1, 0, 0)), 1e-4);  // west -X
-        assertEquals(-90f, HurtFlash.yawFrom(bot, new Location(null, 1, 0, 0)), 1e-4);  // east +X
-        assertEquals(180f, HurtFlash.yawFrom(bot, new Location(null, 0, 0, -1)), 1e-4); // north -Z
+    void yawIsVanillaRelativeToEntityYaw() {
+        Location bot = new Location(null, 0, 0, 0, 0f, 0f);
+        assertEquals(90f, HurtFlash.yawFrom(bot, new Location(null, 0, 0, 1)), 1e-4);
+        assertEquals(0f, HurtFlash.yawFrom(bot, new Location(null, 1, 0, 0)), 1e-4);
+        bot.setYaw(90f);
+        assertEquals(0f, HurtFlash.yawFrom(bot, new Location(null, 0, 0, 1)), 1e-4);
     }
 
     @Test
-    void windowIsTenTicksWithNegativeSentinelPassing() {
-        assertTrue(HurtFlash.withinWindow(100, 90));
-        assertFalse(HurtFlash.withinWindow(100, 95));
-        assertTrue(HurtFlash.withinWindow(5, -100));
+    void nonFiniteOrNullLocationsYieldZero() {
+        Location bot = new Location(null, 0, 0, 0);
+        assertEquals(0f, HurtFlash.yawFrom(bot, null));
+        assertEquals(0f, HurtFlash.yawFrom(null, bot));
+        assertEquals(0f, HurtFlash.yawFrom(bot, new Location(null, Double.NaN, 0, 0)));
+    }
+
+    @Test
+    void canFlashMeansTheWindowHasElapsed() {
+        assertTrue(HurtFlash.canFlash(100, 90));
+        assertFalse(HurtFlash.canFlash(100, 95));
+        assertTrue(HurtFlash.canFlash(5, -100));
     }
 }

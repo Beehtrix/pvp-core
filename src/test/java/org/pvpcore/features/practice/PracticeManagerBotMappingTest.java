@@ -14,6 +14,7 @@ import org.pvpcore.features.practice.model.PracticeSession;
 
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -65,6 +66,12 @@ class PracticeManagerBotMappingTest {
     @Test
     void bridgeAvailableWithoutPacketEventsOrNms() {
         assertTrue(new MannequinBotBridge(null).isAvailable());
+    }
+
+    @Test
+    void flashHurtWithoutASinkReturnsFalse() {
+        PracticeManager manager = new PracticeManager(null, null, null);
+        assertFalse(manager.flashHurt(new PracticeBot(UUID.randomUUID(), null, null), 0f));
     }
 
     @Test
