@@ -110,16 +110,58 @@ public final class PracticeBot {
     public void applyKit(ItemStack[] template41) {
         refillGeneration++;
         ItemStack[] applied = template41;
+        BotHands.Layout layout = null;
         if (settings != null) {
             boolean kitHasShield = template41 != null && template41.length > BotSettings.OFFHAND_SLOT
                     && ((template41[0] != null && template41[0].getType() == Material.SHIELD)
                     || (template41[BotSettings.OFFHAND_SLOT] != null
                     && template41[BotSettings.OFFHAND_SLOT].getType() == Material.SHIELD));
-            applied = BotHands.applyToTemplate(template41, settings.handLayout(kitHasShield));
+            layout = settings.handLayout(kitHasShield);
+            applied = BotHands.applyToTemplate(template41, layout);
         }
         reserve = BotInventoryMapping.reserveOf(applied);
         if (body != null) {
             BotInventoryMapping.applyToEquipment(body.equipment(), applied);
+            if (layout != null) {
+                equipTotemsFromReserve(layout);
+            }
+        }
+    }
+
+    /**
+     * Proactively equips reserve totems into the resolved totem hand(s). An explicit
+     * hand overrides the authored item (displaced to the first free reserve slot);
+     * AUTO resolves to no hand, so authored items win. Empty reserve: nothing changes.
+     */
+    private void equipTotemsFromReserve(BotHands.Layout layout) {
+        if (layout.totemBothHands()) {
+            equipTotemFromReserve(EquipmentSlot.HAND);
+            equipTotemFromReserve(EquipmentSlot.OFF_HAND);
+        } else if (layout.totemHand() != null) {
+            equipTotemFromReserve(layout.totemHand());
+        }
+    }
+
+    private void equipTotemFromReserve(EquipmentSlot hand) {
+        if (body == null || body.equipment() == null || hand == null) {
+            return;
+        }
+        var equipment = body.equipment();
+        ItemStack held = equipment.getItem(hand);
+        if (held != null && held.getType() == Material.TOTEM_OF_UNDYING) {
+            return;
+        }
+        if (BotDecisions.takeTotemFromReserve(reserve) == BotDecisions.NO_TOTEM) {
+            return;
+        }
+        equipment.setItem(hand, new ItemStack(Material.TOTEM_OF_UNDYING, 1));
+        if (held != null) {
+            for (int i = 0; i < reserve.length; i++) {
+                if (reserve[i] == null) {
+                    reserve[i] = held;
+                    break;
+                }
+            }
         }
     }
 
@@ -134,7 +176,7 @@ public final class PracticeBot {
         }
         faceNearestThreat();
         boolean desired = settings != null && settings.isAutoShield() && hasShield()
-                && !isShieldStunned();
+                && !isShieldStunned() && settings.handLayout(true).shieldHand() != null;
         setShieldRaised(desired);
         if (shieldRaised && bridge != null) {
             bridge.nudgeActiveItem(this);

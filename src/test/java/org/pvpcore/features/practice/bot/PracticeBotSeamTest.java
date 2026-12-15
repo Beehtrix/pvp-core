@@ -65,6 +65,74 @@ class PracticeBotSeamTest {
         assertEquals(Material.SHIELD, body.equipment().getItemInMainHand().getType());
     }
 
+    @Test
+    void starterKitProactivelyEquipsMainhandTotemFromReserve() {
+        Player player = server.addPlayer();
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        BotSettings settings = new BotSettings(PracticeConfig.from(new YamlConfiguration()));
+        settings.setTotemHand(org.pvpcore.features.practice.model.BotHand.MAINHAND);
+        bot.setSettings(settings);
+        List<Boolean> uses = new java.util.ArrayList<>();
+        bot.setBridge(recordingBridge(uses));
+        bot.applyKit(BotInventoryMapping.starterKit());
+        assertEquals(Material.TOTEM_OF_UNDYING, body.equipment().getItemInMainHand().getType());
+        assertEquals(Material.SHIELD, body.equipment().getItemInOffHand().getType());
+        // starter reserve totem stack (kit slot 9 -> reserve 8, amount 2) decremented to 1
+        assertEquals(1, bot.reserve()[8].getAmount());
+        bot.tick();
+        assertEquals(java.util.List.of(true), uses); // shield still raises offhand
+    }
+
+    @Test
+    void doubleTotemEquipsBothHandsAndNeverRaisesTheShield() {
+        Player player = server.addPlayer();
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        BotSettings settings = new BotSettings(PracticeConfig.from(new YamlConfiguration()));
+        settings.setDoubleTotem(true);
+        bot.setSettings(settings);
+        List<Boolean> uses = new java.util.ArrayList<>();
+        bot.setBridge(recordingBridge(uses));
+        bot.applyKit(BotInventoryMapping.starterKit());
+        assertEquals(Material.TOTEM_OF_UNDYING, body.equipment().getItemInMainHand().getType());
+        assertEquals(Material.TOTEM_OF_UNDYING, body.equipment().getItemInOffHand().getType());
+        bot.tick();
+        server.getScheduler().performTicks(10);
+        bot.tick();
+        assertEquals(java.util.List.of(), uses);
+        assertFalse(bot.isBlockingTracked());
+    }
+
+    @Test
+    void reserveEmptyKeepsAuthoredHandItems() {
+        Player player = server.addPlayer();
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        BotSettings settings = new BotSettings(PracticeConfig.from(new YamlConfiguration()));
+        settings.setTotemHand(org.pvpcore.features.practice.model.BotHand.MAINHAND);
+        bot.setSettings(settings);
+        ItemStack[] kit = new ItemStack[41];
+        kit[0] = new ItemStack(Material.NETHERITE_SWORD);
+        kit[40] = new ItemStack(Material.SHIELD);
+        bot.applyKit(kit);
+        assertEquals(Material.NETHERITE_SWORD, body.equipment().getItemInMainHand().getType());
+        assertEquals(Material.SHIELD, body.equipment().getItemInOffHand().getType());
+    }
+
+    private PracticeBotBridge recordingBridge(List<Boolean> uses) {
+        return new PracticeBotBridge() {
+            @Override public boolean isAvailable() { return true; }
+            @Override public String unavailableDetail() { return ""; }
+            @Override public PracticeBot spawn(org.pvpcore.features.practice.model.PracticeSession session) { return null; }
+            @Override public void remove(PracticeBot b) { }
+            @Override public void setUsingShield(PracticeBot b, boolean using) { uses.add(using); }
+            @Override public void nudgeActiveItem(PracticeBot b) { }
+            @Override public void hideBotFrom(PracticeBot b, Player viewer) { }
+            @Override public void showBotTo(PracticeBot b, Player viewer) { }
+        };
+    }
+
     @Test void entityIdentityFollowsBodyRecreation() {
         Player player = server.addPlayer();
         RecordingBody body = new RecordingBody(player);
