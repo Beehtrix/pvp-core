@@ -5,7 +5,6 @@ import net.citizensnpcs.api.event.SpawnReason;
 import net.citizensnpcs.api.npc.NPC;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -155,19 +154,22 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             return;
         }
         if (using) {
-            var equipment = bot.body().equipment();
-            boolean offhandShield = equipment != null
-                    && equipment.getItemInOffHand() != null
-                    && equipment.getItemInOffHand().getType() == Material.SHIELD;
-            bot.body().startUsing(offhandShield ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND);
+            EquipmentSlot slot = bot.shieldHand();
+            if (slot == null) {
+                return;
+            }
+            bot.body().startUsing(slot);
         } else {
             bot.body().stopUsing();
         }
     }
 
-    /** No-op: a real ServerPlayer runs the vanilla use-item tick. */
+    /** Ensures the shield is active: starts use on the shield hand if the active item is not a shield. */
     @Override
     public void nudgeActiveItem(PracticeBot bot) {
+        if (bot != null) {
+            bot.ensureShieldActive();
+        }
     }
 
     @Override

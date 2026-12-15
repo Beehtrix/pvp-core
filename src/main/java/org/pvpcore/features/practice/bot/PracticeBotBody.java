@@ -1,6 +1,7 @@
 package org.pvpcore.features.practice.bot;
 
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.LivingEntity;
@@ -28,4 +29,30 @@ public interface PracticeBotBody {
     void hideFrom(Player viewer);
     void showTo(Player viewer);
     void remove();
+
+    /** The entity has a shield as its active item. Shared default for both backends. */
+    default boolean hasActiveShield() {
+        LivingEntity entity = entity();
+        return entity != null && entity.getActiveItem() != null
+                && entity.getActiveItem().getType() == Material.SHIELD;
+    }
+
+    /**
+     * Blocking once the shield use has run past the block-delay ticks:
+     * elapsed = SHIELD_MAX_USE - remaining >= SHIELD_BLOCK_DELAY_TICKS.
+     */
+    default boolean isActivelyBlocking() {
+        if (!hasActiveShield()) {
+            return false;
+        }
+        LivingEntity entity = entity();
+        int remaining;
+        try {
+            remaining = entity.getActiveItemRemainingTime();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+        long elapsed = PracticeBot.SHIELD_MAX_USE_TICKS - remaining;
+        return elapsed >= PracticeBot.SHIELD_BLOCK_DELAY_TICKS;
+    }
 }

@@ -30,6 +30,9 @@ public final class PracticeBot {
     /** Vanilla block-delay ticks before a raised shield blocks. */
     public static final int SHIELD_BLOCK_DELAY_TICKS = 5;
 
+    /** Vanilla shield max use duration in ticks. */
+    public static final int SHIELD_MAX_USE_TICKS = 72000;
+
     /** Spawn-immunity window: 2x the 10-tick kinetic contact period. */
     public static final int SPAWN_IMMUNITY_TICKS = 20;
 
@@ -47,10 +50,8 @@ public final class PracticeBot {
     private long lastDamageMs;
     private long lastRegearMs;
     private long refillGeneration;
-    private long shieldRaisedTick;
     private long spawnedAtTick = -1;
     private long lastHurtFlashTick = -HurtFlash.HURT_WINDOW_TICKS;
-    private boolean shieldRaised;
 
     public PracticeBot(UUID uuid, PracticeBotBody body, Location spawnAnchor) {
         this.uuid = uuid;
@@ -177,9 +178,12 @@ public final class PracticeBot {
         faceNearestThreat();
         boolean desired = settings != null && settings.isAutoShield() && hasShield()
                 && !isShieldStunned() && settings.handLayout(true).shieldHand() != null;
-        setShieldRaised(desired);
-        if (shieldRaised && bridge != null) {
-            bridge.nudgeActiveItem(this);
+        if (desired) {
+            if (bridge != null) {
+                bridge.nudgeActiveItem(this);
+            }
+        } else if (hasActiveShield()) {
+            lowerShield();
         }
         if (settings != null) {
             applyRegen();
@@ -306,35 +310,68 @@ public final class PracticeBot {
     }
 
     /**
-     * Raises/lowers the shield only on a state change; startUsingItem must not be
-     * re-called while raised (it would restart the block-delay timer). The per-tick
-     * nudge in {@link #tick()} keeps blocking engaged instead.
+     * The shield hand: OFF_HAND when the offhand holds a shield, else HAND when
+     * the mainhand does, else null.
      */
-    private void setShieldRaised(boolean desired) {
-        if (desired == shieldRaised || bridge == null) {
-            return;
+    public EquipmentSlot shieldHand() {
+        if (body == null || body.equipment() == null) {
+            return null;
         }
-        shieldRaised = desired;
-        if (desired) {
-            shieldRaisedTick = Bukkit.getCurrentTick();
+        var equipment = body.equipment();
+        ItemStack offhand = equipment.getItemInOffHand();
+        if (offhand != null && offhand.getType() == Material.SHIELD) {
+            return EquipmentSlot.OFF_HAND;
         }
-        bridge.setUsingShield(this, desired);
+        ItemStack mainhand = equipment.getItemInMainHand();
+        if (mainhand != null && mainhand.getType() == Material.SHIELD) {
+            return EquipmentSlot.HAND;
+        }
+        return null;
+    }
+
+    /** The body reports an active shield item; shared by both backends. */
+    public boolean hasActiveShield() {
+        return body != null && body.hasActiveShield();
     }
 
     /**
-     * A recreated entity carries no active item: forget the tracked raise so the
-     * next tick re-raises through the bridge. The stun cooldown is time-based on
-     * the bot, not the entity, so it is kept. Package-private: called by the
+     * Starts use on the shield hand when the active item is not a shield.
+     */
+    public boolean ensureShieldActive() {
+        if (body == null) {
+            return false;
+        }
+        if (body.hasActiveShield()) {
+            return true;
+        }
+        EquipmentSlot hand = shieldHand();
+        if (hand == null || bridge == null) {
+            return false;
+        }
+        bridge.setUsingShield(this, true);
+        return true;
+    }
+
+    /** Blocking is read from the body; the tracked raise belief is gone. */
+    public boolean isBlockingTracked() {
+        return body != null && body.isActivelyBlocking();
+    }
+
+    /** Lowers the shield (the body owns the real active-item state now). */
+    public void lowerShield() {
+        if (bridge != null) {
+            bridge.setUsingShield(this, false);
+        }
+    }
+
+    /**
+     * A recreated entity carries no active item. The tracked raise belief is gone
+     * (blocking is read from the body), so there is nothing to reset; the next
+     * tick re-raises through the bridge. The stun cooldown is time-based on the
+     * bot, not the entity, so it is kept. Package-private: called by the
      * Citizens rebinder only.
      */
     void onBodyRecreated() {
-        shieldRaised = false;
-        shieldRaisedTick = 0;
-    }
-
-    /** Tracked raise state once the vanilla block delay elapses; {@code isBlocking()} does not exist at the 1.21.11 floor. */
-    public boolean isBlockingTracked() {
-        return shieldRaised && Bukkit.getCurrentTick() - shieldRaisedTick >= SHIELD_BLOCK_DELAY_TICKS;
     }
 
     /**
@@ -346,7 +383,7 @@ public final class PracticeBot {
         if (now < shieldDisabledUntilTick) {
             return;
         }
-        setShieldRaised(false);
+        lowerShield();
         double seconds = settings == null ? 0 : settings.getShieldCooldownSeconds();
         shieldDisabledUntilTick = BotDecisions.shieldDisabledUntilTick(now, seconds);
     }

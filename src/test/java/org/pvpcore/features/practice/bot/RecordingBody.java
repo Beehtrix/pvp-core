@@ -44,6 +44,7 @@ public final class RecordingBody implements PracticeBotBody {
     @Override public void lookAt(Location target) { lastLookAt = target; }
     @Override public void startUsing(EquipmentSlot slot) { lastUsed = slot; }
     @Override public void stopUsing() { }
+    @Override public boolean isActivelyBlocking() { return blocking; }
     @Override public void hideFrom(Player viewer) { hidden.add(viewer.getUniqueId()); }
     @Override public void showTo(Player viewer) { shown.add(viewer.getUniqueId()); }
     @Override public void remove() { }

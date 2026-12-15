@@ -4,6 +4,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,7 +14,6 @@ import org.mockbukkit.mockbukkit.ServerMock;
 import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.gui.BotInventoryMapping;
 import org.pvpcore.features.practice.model.BotSettings;
-import org.pvpcore.features.practice.model.PracticeSession;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +51,31 @@ class PracticeBotSeamTest {
         Location threat = player.getLocation().add(0, 0, 2);
         bot.face(threat);
         assertEquals(threat, body.lastLookAt);
+    }
+
+    @Test void blockingIsReadFromTheBodyNotABelief() {
+        Player player = server.addPlayer();
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        body.blocking = true;  assertTrue(bot.isBlockingTracked());
+        body.blocking = false; assertFalse(bot.isBlockingTracked());
+    }
+
+    @Test void shieldHandPrefersOffhandThenMainhand() {
+        Player player = server.addPlayer();
+        player.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        assertEquals(EquipmentSlot.OFF_HAND, bot.shieldHand());
+    }
+
+    @Test void healthIsDelegatedToTheBody() {
+        Player player = server.addPlayer();
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        bot.body().setHealth(5.0);
+        assertEquals(5.0, bot.body().health(), 1e-9);
+        assertEquals(5.0, player.getHealth(), 1e-9);
     }
 
     @Test
@@ -127,7 +152,8 @@ class PracticeBotSeamTest {
             @Override public PracticeBot spawn(org.pvpcore.features.practice.model.PracticeSession session) { return null; }
             @Override public void remove(PracticeBot b) { }
             @Override public void setUsingShield(PracticeBot b, boolean using) { uses.add(using); }
-            @Override public void nudgeActiveItem(PracticeBot b) { }
+            // nudge models the pinned bridge contract: it ensures the shield is active.
+            @Override public void nudgeActiveItem(PracticeBot b) { if (b != null) { b.ensureShieldActive(); } }
             @Override public void hideBotFrom(PracticeBot b, Player viewer) { }
             @Override public void showBotTo(PracticeBot b, Player viewer) { }
         };
@@ -145,30 +171,22 @@ class PracticeBotSeamTest {
         assertEquals(replacement.getUniqueId(), bot.entityUuid());
     }
 
-    @Test void bodyRecreationForgetsTheTrackedShieldRaise() {
+    @Test void bodyRecreationReRaisesTheShield() {
         Player player = server.addPlayer();
         player.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
         RecordingBody body = new RecordingBody(player);
         PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
         bot.setSettings(new BotSettings(PracticeConfig.from(new YamlConfiguration())));
         List<Boolean> uses = new ArrayList<>();
-        bot.setBridge(new PracticeBotBridge() {
-            @Override public boolean isAvailable() { return true; }
-            @Override public String unavailableDetail() { return ""; }
-            @Override public PracticeBot spawn(PracticeSession session) { return null; }
-            @Override public void remove(PracticeBot b) { }
-            @Override public void setUsingShield(PracticeBot b, boolean using) { uses.add(using); }
-            @Override public void nudgeActiveItem(PracticeBot b) { }
-            @Override public void hideBotFrom(PracticeBot b, Player viewer) { }
-            @Override public void showBotTo(PracticeBot b, Player viewer) { }
-        });
+        bot.setBridge(recordingBridge(uses));
         bot.tick();
         assertEquals(List.of(true), uses);
-        server.getScheduler().performTicks(PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
+        body.blocking = true;
         assertTrue(bot.isBlockingTracked());
         Player replacement = server.addPlayer();
         replacement.getEquipment().setItemInOffHand(new ItemStack(Material.SHIELD));
         body.rebind(replacement);                       // the same-bot recreation the rebinder handles
+        body.blocking = false;                          // a recreated entity carries no active item
         bot.onBodyRecreated();
         assertFalse(bot.isBlockingTracked());
         bot.tick();

@@ -23,14 +23,11 @@ import java.util.UUID;
  */
 public class MannequinBotBridge implements PracticeBotBridge {
 
-    /** Vanilla shield max use duration in ticks. */
-    public static final int SHIELD_MAX_USE_TICKS = 72000;
-
     // Remaining-time target while raised: elapsed = SHIELD_BLOCK_DELAY_TICKS engages
     // blocking (spike-verified), but the use-item will not expire for ~71995 ticks.
     // A remaining of 1 expired between per-tick nudges, dropping the raise.
     public static final int NUDGE_REMAINING_TICKS =
-            SHIELD_MAX_USE_TICKS - PracticeBot.SHIELD_BLOCK_DELAY_TICKS;
+            PracticeBot.SHIELD_MAX_USE_TICKS - PracticeBot.SHIELD_BLOCK_DELAY_TICKS;
 
     private final PracticeManager manager;
 
@@ -132,26 +129,33 @@ public class MannequinBotBridge implements PracticeBotBridge {
 
     @Override
     public void setUsingShield(PracticeBot bot, boolean using) {
-        LivingEntity entity = bot == null ? null : bot.entity();
-        if (bot == null || bot.body() == null || entity == null || !entity.isValid()) {
+        if (bot == null || bot.body() == null) {
             return;
         }
         if (using) {
-            var equipment = entity.getEquipment();
-            boolean offhandShield = equipment != null
-                    && equipment.getItemInOffHand() != null
-                    && equipment.getItemInOffHand().getType() == Material.SHIELD;
-            bot.body().startUsing(offhandShield ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND);
+            LivingEntity entity = bot.entity();
+            if (entity == null || !entity.isValid()) {
+                return;
+            }
+            EquipmentSlot slot = bot.shieldHand();
+            if (slot == null) {
+                return;
+            }
+            bot.body().startUsing(slot);
             sustainActiveItem(entity);
         } else {
             bot.body().stopUsing();
         }
     }
 
-    /** Per-tick while raised: keeps used-ticks past the block delay without restarting use. */
+    /** Per-tick while raised: ensures the shield is active, then sustains the remaining time only near expiry. */
     @Override
     public void nudgeActiveItem(PracticeBot bot) {
-        LivingEntity entity = bot == null ? null : bot.entity();
+        if (bot == null || bot.body() == null || !bot.body().isValid()) {
+            return;
+        }
+        bot.ensureShieldActive();
+        LivingEntity entity = bot.entity();
         if (entity == null || !entity.isValid()) {
             return;
         }
@@ -165,10 +169,10 @@ public class MannequinBotBridge implements PracticeBotBridge {
     /**
      * Sets remaining time to maxUse - block delay: elapsed ticks reach the delay
      * (blocking engages) while the use-item stays alive for ~maxUse ticks.
-     * Falls back to {@link #SHIELD_MAX_USE_TICKS} when the read is unavailable/tiny.
+     * Falls back to {@link PracticeBot#SHIELD_MAX_USE_TICKS} when the read is unavailable/tiny.
      */
     private static void sustainActiveItem(LivingEntity entity) {
-        int maxUse = SHIELD_MAX_USE_TICKS;
+        int maxUse = PracticeBot.SHIELD_MAX_USE_TICKS;
         try {
             int remaining = entity.getActiveItemRemainingTime();
             if (remaining > PracticeBot.SHIELD_BLOCK_DELAY_TICKS) {
