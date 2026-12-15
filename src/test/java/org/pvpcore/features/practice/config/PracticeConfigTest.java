@@ -3,6 +3,7 @@ package org.pvpcore.features.practice.config;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.pvpcore.features.practice.bot.BotBackend;
+import org.pvpcore.features.practice.model.BotHand;
 import org.pvpcore.features.practice.model.RegearMode;
 
 import java.io.InputStreamReader;
@@ -31,6 +32,17 @@ class PracticeConfigTest {
         assertEquals(RegearMode.ON_DEATH, cfg.defaultRegearMode());
         assertEquals(1, cfg.maxBotsPerPlayer());
         assertEquals(BotBackend.AUTO, cfg.defaultBotBackend()); // bundled default
+        assertEquals(BotHand.AUTO, cfg.defaultTotemHand());
+        assertEquals(BotHand.AUTO, cfg.defaultShieldHand());
+        assertEquals(false, cfg.defaultDoubleTotem());
+    }
+
+    @Test
+    void handDefaultsParseAndFallBackToAuto() {
+        assertEquals(BotHand.MAINHAND,
+                PracticeConfig.from(yamlWith("bot-defaults.shield-hand", "mainhand")).defaultShieldHand());
+        assertEquals(BotHand.AUTO,
+                PracticeConfig.from(yamlWith("bot-defaults.totem-hand", "nonsense")).defaultTotemHand());
     }
 
     @Test

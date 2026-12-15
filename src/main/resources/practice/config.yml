@@ -31,6 +31,12 @@ bot-defaults:
   ping-ms: 0
   auto-totem: true
   auto-shield: true
+  # Hand assignment: auto keeps the kit's hand, mainhand/offhand force a hand.
+  # The shield wins a contested hand; double totem forces the shield hand off.
+  # Hands only apply when the matching auto option above is on.
+  totem-hand: auto
+  shield-hand: auto
+  double-totem: false
   shield-cooldown-seconds: 5
   regear-mode: "on-death"
   regear-health-threshold: 6.0

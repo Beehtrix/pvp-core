@@ -13,6 +13,7 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.pvpcore.features.practice.gui.BotInventoryMapping;
+import org.pvpcore.features.practice.model.BotHands;
 import org.pvpcore.features.practice.model.BotSettings;
 
 import java.util.ArrayList;
@@ -108,9 +109,17 @@ public final class PracticeBot {
     /** Splits a 41-slot kit template into the reserve plus body equipment. */
     public void applyKit(ItemStack[] template41) {
         refillGeneration++;
-        reserve = BotInventoryMapping.reserveOf(template41);
+        ItemStack[] applied = template41;
+        if (settings != null) {
+            boolean kitHasShield = template41 != null && template41.length > BotSettings.OFFHAND_SLOT
+                    && ((template41[0] != null && template41[0].getType() == Material.SHIELD)
+                    || (template41[BotSettings.OFFHAND_SLOT] != null
+                    && template41[BotSettings.OFFHAND_SLOT].getType() == Material.SHIELD));
+            applied = BotHands.applyToTemplate(template41, settings.handLayout(kitHasShield));
+        }
+        reserve = BotInventoryMapping.reserveOf(applied);
         if (body != null) {
-            BotInventoryMapping.applyToEquipment(body.equipment(), template41);
+            BotInventoryMapping.applyToEquipment(body.equipment(), applied);
         }
     }
 
@@ -204,9 +213,30 @@ public final class PracticeBot {
         int delay = (int) BotDecisions.totemRefillDelayTicks(settings.getPingMs());
         long capturedGeneration = refillGeneration;
         Plugin owner = plugin;
-        if (owner != null) {
-            Bukkit.getScheduler().runTaskLater(owner, () -> refillTotem(hand, capturedGeneration), delay);
+        if (owner == null) {
+            return;
         }
+        BotHands.Layout layout = settings.handLayout(equipmentHasShield());
+        if (layout.totemBothHands()) {
+            Bukkit.getScheduler().runTaskLater(owner,
+                    () -> refillTotem(EquipmentSlot.HAND, capturedGeneration), delay);
+            Bukkit.getScheduler().runTaskLater(owner,
+                    () -> refillTotem(EquipmentSlot.OFF_HAND, capturedGeneration), delay);
+        } else {
+            EquipmentSlot refill = BotHands.refillHand(layout, hand);
+            Bukkit.getScheduler().runTaskLater(owner, () -> refillTotem(refill, capturedGeneration), delay);
+        }
+    }
+
+    private boolean equipmentHasShield() {
+        if (body == null || body.equipment() == null) {
+            return false;
+        }
+        var equipment = body.equipment();
+        ItemStack main = equipment.getItemInMainHand();
+        ItemStack off = equipment.getItemInOffHand();
+        return (main != null && main.getType() == Material.SHIELD)
+                || (off != null && off.getType() == Material.SHIELD);
     }
 
     /**

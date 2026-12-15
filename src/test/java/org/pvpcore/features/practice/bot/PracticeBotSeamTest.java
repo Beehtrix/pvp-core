@@ -53,6 +53,18 @@ class PracticeBotSeamTest {
         assertEquals(threat, body.lastLookAt);
     }
 
+    @Test
+    void shieldHandMainhandPutsTheShieldInTheMainHand() {
+        Player player = server.addPlayer();
+        RecordingBody body = new RecordingBody(player);
+        PracticeBot bot = new PracticeBot(UUID.randomUUID(), body, null);
+        BotSettings settings = new BotSettings(PracticeConfig.from(new YamlConfiguration()));
+        settings.setShieldHand(org.pvpcore.features.practice.model.BotHand.MAINHAND);
+        bot.setSettings(settings);
+        bot.applyKit(BotInventoryMapping.starterKit());
+        assertEquals(Material.SHIELD, body.equipment().getItemInMainHand().getType());
+    }
+
     @Test void entityIdentityFollowsBodyRecreation() {
         Player player = server.addPlayer();
         RecordingBody body = new RecordingBody(player);
