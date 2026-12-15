@@ -10,6 +10,7 @@ import org.pvpcore.features.practice.bot.BotBackendSelector;
 import org.pvpcore.features.practice.bot.BotPingPacketListener;
 import org.pvpcore.features.practice.bot.CitizensBotBridge;
 import org.pvpcore.features.practice.bot.CitizensGate;
+import org.pvpcore.features.practice.bot.LazyBotBridge;
 import org.pvpcore.features.practice.bot.MannequinBotBridge;
 import org.pvpcore.features.practice.bot.PracticeBotBridge;
 import org.pvpcore.util.VersionSupport;
@@ -70,7 +71,10 @@ public final class PracticeModule implements PvPCoreModule {
                 }
             });
             manager = new PracticeManager(plugin, config, dimension);
-            bridge = createBridge(manager);
+            // Resolve on first use, not here: pvp-core loads at STARTUP while Citizens
+            // enables at POSTWORLD, so an enable-time gate would freeze AUTO on Mannequin.
+            PracticeManager lazyManager = manager;
+            bridge = new LazyBotBridge(() -> createBridge(lazyManager));
             manager.setBridge(bridge);
             listener = new PracticeListener(manager, config, dimension);
             plugin.getServer().getPluginManager().registerEvents(listener, plugin);
@@ -94,7 +98,8 @@ public final class PracticeModule implements PvPCoreModule {
      * Picks the bot backend behind the Citizens gate: {@link CitizensGate} and
      * {@link BotBackendSelector} run first (no Citizens types), and only the
      * CITIZENS branch loads {@link CitizensBotBridge}. One log line names the
-     * chosen backend and the decision reason.
+     * chosen backend and the decision reason. Called lazily by {@link LazyBotBridge}
+     * on first use, after every plugin (Citizens included) has enabled.
      */
     PracticeBotBridge createBridge(PracticeManager manager) {
         CitizensGate.Status status = CitizensGate.status();
@@ -104,8 +109,9 @@ public final class PracticeModule implements PvPCoreModule {
         if (decision.backend() == BotBackend.CITIZENS) {
             try {
                 PracticeBotBridge citizens = new CitizensBotBridge(manager);
-                plugin.getLogger().info("practice: bot backend Citizens ("
-                        + decision.reason() + ")");
+                plugin.getLogger().info("practice: bot backend Citizens (Citizens "
+                        + (status.version() == null ? "unknown" : status.version())
+                        + "; " + decision.reason() + ")");
                 return citizens;
             } catch (LinkageError | RuntimeException failure) {
                 plugin.getLogger().warning("practice: bot backend Mannequin ("

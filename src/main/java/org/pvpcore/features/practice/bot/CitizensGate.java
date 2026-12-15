@@ -8,6 +8,13 @@ import org.pvpcore.util.VersionSupport;
 /**
  * Runtime Citizens presence/version check with no Citizens types, so it can
  * run before any Citizens bridge class is loaded (gate-before-instantiation).
+ *
+ * <p>{@link Status#version()} is informational only (logged by the module):
+ * the Citizens plugin version (e.g. {@code 2.0.45-b4282}) does not encode the
+ * NMS module Citizens loads ({@code v26_3_R1} on 26.3), so it cannot prove
+ * server compatibility. Eligibility is decided from the server version in
+ * {@link BotBackendSelector#decide}; an old Citizens build that still enables
+ * is contained by the linkage-safe spawn fallback in {@code CitizensBotBridge}.
  */
 public final class CitizensGate {
 

@@ -64,7 +64,11 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             npc.data().set(NPC.Metadata.REMOVE_FROM_TABLIST, true);
             npc.data().set(NPC.Metadata.SHOULD_SAVE, false);
             npc.setProtected(false);
-            npc.spawn(anchor, SpawnReason.PLUGIN);
+            if (!npc.spawn(anchor, SpawnReason.PLUGIN)) {
+                destroyQuietly(npc);
+                warn(session, "Citizens NPC spawn returned false; no bot body");
+                return null;
+            }
             Entity spawned = npc.getEntity();
             if (!(spawned instanceof LivingEntity living)) {
                 destroyQuietly(npc);
@@ -88,19 +92,39 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             if (session.settings() != null) {
                 bot.applyKit(session.settings().kitContents());
             }
-        } catch (Exception failure) {
+        } catch (Exception | LinkageError failure) {
             destroyQuietly(npc);
             if (bot != null) {
                 manager.unregisterBot(bot);
             }
             session.setBot(null);
-            if (manager.plugin() != null) {
-                manager.plugin().getLogger().warning("practice: bot spawn wiring failed for owner "
-                        + session.ownerId() + ": " + failure.getMessage());
-            }
-            return null;
+            boolean linkage = failure instanceof LinkageError;
+            warn(session, "bot spawn wiring failed: " + failure
+                    + (linkage ? "; falling back to Mannequin for this spawn" : ""));
+            return linkage ? spawnMannequinFallback(session) : null;
         }
         return bot;
+    }
+
+    /**
+     * An old Citizens build that still enables can miss an API method at spawn
+     * ({@code NoSuchMethodError}/{@code NoClassDefFoundError}). Fail closed to
+     * the always-available Mannequin body for this spawn instead of letting the
+     * error escape into the tick task or the summon command.
+     */
+    private PracticeBot spawnMannequinFallback(PracticeSession session) {
+        try {
+            return new MannequinBotBridge(manager).spawn(session);
+        } catch (RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    private void warn(PracticeSession session, String message) {
+        if (manager.plugin() != null) {
+            manager.plugin().getLogger().warning("practice: " + message
+                    + " for owner " + session.ownerId());
+        }
     }
 
     @Override
