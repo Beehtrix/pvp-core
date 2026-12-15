@@ -7,6 +7,7 @@ import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.config.Messages;
 import org.pvpcore.features.practice.bot.BotPingPacketListener;
 import org.pvpcore.features.practice.bot.MannequinBotBridge;
+import org.pvpcore.features.practice.bot.PracticeBotBridge;
 import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.world.PocketDimensionManager;
 import org.pvpcore.module.PvPCoreModule;
@@ -23,7 +24,7 @@ public final class PracticeModule implements PvPCoreModule {
     private PracticeCommand command;
     private PocketDimensionManager dimension;
     private PracticeManager manager;
-    private MannequinBotBridge bridge;
+    private PracticeBotBridge bridge;
     private PracticeListener listener;
     private org.bukkit.scheduler.BukkitTask botTickTask;
     private Object pingListener;

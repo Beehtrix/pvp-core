@@ -20,7 +20,7 @@ import java.util.UUID;
  * Server thread only; availability depends only on the Mannequin API being
  * present at the 1.21.11 floor — no PacketEvents or NMS requirement.
  */
-public class MannequinBotBridge {
+public class MannequinBotBridge implements PracticeBotBridge {
 
     /** Vanilla shield max use duration in ticks. */
     public static final int SHIELD_MAX_USE_TICKS = 72000;
@@ -38,8 +38,14 @@ public class MannequinBotBridge {
     }
 
     /** Mannequin API is present at the 1.21.11 floor; no NMS resolution needed. */
+    @Override
     public boolean isAvailable() {
         return true;
+    }
+
+    @Override
+    public String unavailableDetail() {
+        return "Mannequin API is available at the 1.21.11 floor";
     }
 
     public PracticeBot spawn(PracticeSession session) {
@@ -172,12 +178,6 @@ public class MannequinBotBridge {
         entity.setActiveItemRemainingTime(maxUse - PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
     }
 
-    public void setHeadRotation(PracticeBot bot, float yaw) {
-        if (bot != null && bot.body() != null && bot.body().isValid()) {
-            bot.body().setHeadYaw(yaw);
-        }
-    }
-
     /** Hides a bot from a viewer; no-op for nulls and for the bot's owner. */
     public void hideBotFrom(PracticeBot bot, Player viewer) {
         if (bot == null || viewer == null || manager == null || manager.plugin() == null
@@ -189,6 +189,16 @@ public class MannequinBotBridge {
             return;
         }
         bot.body().hideFrom(viewer);
+    }
+
+    /** Shows a bot to a viewer; no-op for nulls. */
+    @Override
+    public void showBotTo(PracticeBot bot, Player viewer) {
+        if (bot == null || viewer == null || manager == null || manager.plugin() == null
+                || bot.body() == null || !bot.body().isValid()) {
+            return;
+        }
+        bot.body().showTo(viewer);
     }
 
     private static String truncate(String value, int max) {

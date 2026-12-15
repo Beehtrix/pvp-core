@@ -36,7 +36,7 @@ public final class PracticeBot {
     private final Location spawnAnchor;
     private final AtomicBoolean respawning = new AtomicBoolean();
     private ItemStack[] reserve = new ItemStack[BotInventoryMapping.RESERVE_SLOTS];
-    private MannequinBotBridge bridge;
+    private PracticeBotBridge bridge;
     private BotSettings settings;
     private UUID ownerId;
     private Plugin plugin;
@@ -80,7 +80,7 @@ public final class PracticeBot {
 
     public Location spawnAnchor() { return spawnAnchor == null ? null : spawnAnchor.clone(); }
 
-    public void setBridge(MannequinBotBridge bridge) { this.bridge = bridge; }
+    public void setBridge(PracticeBotBridge bridge) { this.bridge = bridge; }
 
     public void setSettings(BotSettings settings) { this.settings = settings; }
 

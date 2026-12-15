@@ -7,8 +7,8 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.util.Vector;
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.features.combat.CombatTagFeature;
-import org.pvpcore.features.practice.bot.MannequinBotBridge;
 import org.pvpcore.features.practice.bot.PracticeBot;
+import org.pvpcore.features.practice.bot.PracticeBotBridge;
 import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.gui.BotInventoryMapping;
 import org.pvpcore.features.practice.model.BotSettings;
@@ -34,7 +34,7 @@ public final class PracticeManager {
     private final Map<Integer, PracticeSession> bySlot = new ConcurrentHashMap<>();
     private final Map<UUID, PracticeBot> bots = new ConcurrentHashMap<>();
     private final Set<UUID> returning = new HashSet<>();
-    private MannequinBotBridge bridge;
+    private PracticeBotBridge bridge;
     private java.util.function.Consumer<UUID> sessionEndHook = id -> { };
 
     public PracticeManager(Plugin plugin, PracticeConfig config, PocketDimensionManager dimension) {
@@ -51,11 +51,11 @@ public final class PracticeManager {
         return plugin;
     }
 
-    public MannequinBotBridge bridge() {
+    public PracticeBotBridge bridge() {
         return bridge;
     }
 
-    public void setBridge(MannequinBotBridge bridge) {
+    public void setBridge(PracticeBotBridge bridge) {
         this.bridge = bridge;
     }
 
