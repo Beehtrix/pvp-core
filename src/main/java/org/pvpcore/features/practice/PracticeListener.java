@@ -86,8 +86,24 @@ public final class PracticeListener implements Listener {
         manager.endSession(event.getEntity().getUniqueId(), EndReason.DEATH);
     }
 
+    /**
+     * Citizens PLAYER NPCs die as players. Resolve at LOWEST: the dying entity still
+     * exists there, before Citizens despawns the NPC, so the bot is found even when a
+     * later pass would only see a despawned body. The respawn CAS collapses a second
+     * death event for the same death.
+     */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onBotPlayerDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
+        onBotDeath(event);
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onBotEntityDeath(org.bukkit.event.entity.EntityDeathEvent event) {
+        onBotDeath(event);
+    }
+
+    /** Shared death path: clears drops/exp and requests exactly one respawn (CAS-guarded in the manager). */
+    private void onBotDeath(org.bukkit.event.entity.EntityDeathEvent event) {
         PracticeBot bot = manager.botByEntityUuid(event.getEntity().getUniqueId());
         if (bot == null) {
             return;

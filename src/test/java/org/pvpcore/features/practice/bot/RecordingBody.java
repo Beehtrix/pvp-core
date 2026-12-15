@@ -29,6 +29,7 @@ public final class RecordingBody implements PracticeBotBody {
     public int activeItemUsedTicks;
     public EquipmentSlot lastUsed;
     public int regenPins;
+    public boolean entityDespawned;
 
     public RecordingBody(LivingEntity entity) {
         this.current = entity;
@@ -43,7 +44,7 @@ public final class RecordingBody implements PracticeBotBody {
 
     @Override public LivingEntity entity() { return current; }
     @Override public int entityId() { return current.getEntityId(); }
-    @Override public UUID entityUuid() { return current.getUniqueId(); }
+    @Override public UUID entityUuid() { return entityDespawned ? null : current.getUniqueId(); }
     @Override public Location location() { return current.getLocation(); }
     @Override public boolean isValid() { return current.isValid(); }
     @Override public EntityEquipment equipment() { return current.getEquipment(); }

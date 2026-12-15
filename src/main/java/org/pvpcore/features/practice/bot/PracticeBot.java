@@ -40,6 +40,7 @@ public final class PracticeBot {
     private final PracticeBotBody body;
     private final Location spawnAnchor;
     private final AtomicBoolean respawning = new AtomicBoolean();
+    private UUID lastEntityUuid;
     private ItemStack[] reserve = new ItemStack[BotInventoryMapping.RESERVE_SLOTS];
     private PracticeBotBridge bridge;
     private BotSettings settings;
@@ -78,8 +79,21 @@ public final class PracticeBot {
 
     public int entityId() { return body == null ? -1 : body.entityId(); }
 
-    /** The body's own UUID, resolved live so entity recreation is followed. */
-    public UUID entityUuid() { return body == null ? null : body.entityUuid(); }
+    /**
+     * The body's own UUID, resolved live so entity recreation is followed. The
+     * last non-null value is kept: Citizens despawns a dead NPC before the death
+     * event finishes, and the death lookup must still find this bot.
+     */
+    public UUID entityUuid() {
+        UUID live = body == null ? null : body.entityUuid();
+        if (live != null) {
+            lastEntityUuid = live;
+        }
+        return live;
+    }
+
+    /** Last live entity UUID seen; survives a despawned body. */
+    public UUID lastKnownEntityUuid() { return lastEntityUuid; }
 
     public UUID ownerId() { return ownerId; }
 

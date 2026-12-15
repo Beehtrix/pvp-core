@@ -328,13 +328,17 @@ public final class PracticeManager {
         return bots.containsKey(id);
     }
 
-    /** Bot whose mannequin entity UUID matches; derived at lookup time so respawn leaves no stale mapping. */
+    /**
+     * Bot whose entity UUID matches; derived at lookup time so respawn leaves no
+     * stale mapping. Falls back to the bot's last live UUID: Citizens despawns the
+     * NPC on death before the death event is handled.
+     */
     public PracticeBot botByEntityUuid(UUID entityUuid) {
         if (entityUuid == null) {
             return null;
         }
         for (PracticeBot bot : bots.values()) {
-            if (entityUuid.equals(bot.entityUuid())) {
+            if (entityUuid.equals(bot.entityUuid()) || entityUuid.equals(bot.lastKnownEntityUuid())) {
                 return bot;
             }
         }
