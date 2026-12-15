@@ -44,8 +44,13 @@ public final class CitizensBotBridge implements PracticeBotBridge {
         if (manager == null || session == null) {
             return null;
         }
-        if (session.bot() != null) {
-            return session.bot();
+        PracticeBot existing = session.bot();
+        if (existing != null) {
+            if (existing.body() != null && existing.body().isValid()) {
+                return existing;
+            }
+            remove(existing);                    // stale entity: never leak the old NPC
+            session.setBot(null);
         }
         Location anchor = session.arenaCenter() != null ? session.arenaCenter() : session.returnLocation();
         if (anchor == null || anchor.getWorld() == null) {
@@ -63,7 +68,10 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             npc.data().set(NPC.Metadata.REMOVE_FROM_PLAYERLIST, true);
             npc.data().set(NPC.Metadata.REMOVE_FROM_TABLIST, true);
             npc.data().set(NPC.Metadata.SHOULD_SAVE, false);
+            npc.data().set(NPC.Metadata.KEEP_CHUNK_LOADED, true);
+            npc.data().set(NPC.Metadata.SPAWN_NODAMAGE_TICKS, 0); // we own the immunity window (Task 4)
             npc.setProtected(false);
+            anchor.getChunk().load();                 // KEEP_CHUNK_LOADED needs the chunk loaded at spawn
             if (!npc.spawn(anchor, SpawnReason.PLUGIN)) {
                 destroyQuietly(npc);
                 warn(session, "Citizens NPC spawn returned false; no bot body");
@@ -74,7 +82,7 @@ public final class CitizensBotBridge implements PracticeBotBridge {
                 destroyQuietly(npc);
                 return null;
             }
-            bot = new PracticeBot(uuid, new CitizensBotBody(npc, living, manager.plugin()), anchor);
+            bot = new PracticeBot(uuid, new CitizensBotBody(npc, manager.plugin()), anchor);
             bot.setBridge(this);
             bot.setSettings(session.settings());
             bot.setOwnerId(session.ownerId());
