@@ -33,7 +33,8 @@ dependencies {
     compileOnly("com.github.retrooper:packetevents-spigot:2.15.0")
     // Citizens is an optional runtime dependency (softdepend); its API is compile-time only
     // and is never shaded. Only CitizensBot* classes touch these types.
-    compileOnly("net.citizensnpcs:citizensapi:2.0.45-SNAPSHOT")
+    // Pinned API build; the verified runtime plugin is Citizens 2.0.45 build 4282.
+    compileOnly("net.citizensnpcs:citizensapi:2.0.45-20261209.024542-1")
 
     // Kits module (merged PerPlayerKit) dependencies.
     implementation("com.github.stefvanschie.inventoryframework:IF:0.12.2")

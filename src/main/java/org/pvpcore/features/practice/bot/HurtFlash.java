@@ -17,18 +17,26 @@ public final class HurtFlash {
     }
 
     /** True when at least {@link #HURT_WINDOW_TICKS} ticks elapsed since the last flash. */
-    public static boolean withinWindow(long nowTick, long lastFlashTick) {
+    public static boolean canFlash(long nowTick, long lastFlashTick) {
         return nowTick - lastFlashTick >= HURT_WINDOW_TICKS;
     }
 
-    /** Yaw from the bot toward the damage source, using the {@code atan2(-dx, dz)} convention. */
+    /**
+     * Yaw relative to the bot's own yaw, matching vanilla's hurt direction:
+     * {@code atan2(dz, dx)} degrees minus the entity yaw, wrapped to [-180, 180).
+     * Source deltas are {@code source - bot} (LivingEntity.indicateDamage).
+     */
     public static float yawFrom(Location bot, Location source) {
-        if (bot == null || source == null) {
+        if (bot == null || source == null || bot.getWorld() != source.getWorld()) {
             return 0f;
         }
         double dx = source.getX() - bot.getX();
         double dz = source.getZ() - bot.getZ();
-        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        return yaw == -180f ? 180f : yaw; // canonicalize; -180 and 180 are the same angle
+        if (!Double.isFinite(dx) || !Double.isFinite(dz)) {
+            return 0f;
+        }
+        double degrees = Math.toDegrees(Math.atan2(dz, dx)) - bot.getYaw();
+        degrees = ((degrees + 180.0) % 360.0 + 360.0) % 360.0 - 180.0;
+        return (float) degrees;
     }
 }

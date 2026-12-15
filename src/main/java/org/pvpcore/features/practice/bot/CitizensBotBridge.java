@@ -5,7 +5,6 @@ import net.citizensnpcs.api.event.SpawnReason;
 import net.citizensnpcs.api.npc.NPC;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
@@ -45,15 +44,20 @@ public final class CitizensBotBridge implements PracticeBotBridge {
         if (manager == null || session == null) {
             return null;
         }
-        if (session.bot() != null) {
-            return session.bot();
+        PracticeBot existing = session.bot();
+        if (existing != null) {
+            if (existing.body() != null && existing.body().isValid()) {
+                return existing;
+            }
+            remove(existing);                    // stale entity: never leak the old NPC
+            session.setBot(null);
         }
         Location anchor = session.arenaCenter() != null ? session.arenaCenter() : session.returnLocation();
         if (anchor == null || anchor.getWorld() == null) {
             return null;
         }
         UUID uuid = PracticeBot.uuidFor(session.ownerId(), session.gridSlot());
-        String name = truncate(manager.config() == null ? null : manager.config().botName(), 16);
+        String name = PracticeBot.displayName(manager.config() == null ? null : manager.config().botName());
         NPC npc = null;
         PracticeBot bot = null;
         try {
@@ -64,7 +68,10 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             npc.data().set(NPC.Metadata.REMOVE_FROM_PLAYERLIST, true);
             npc.data().set(NPC.Metadata.REMOVE_FROM_TABLIST, true);
             npc.data().set(NPC.Metadata.SHOULD_SAVE, false);
+            npc.data().set(NPC.Metadata.KEEP_CHUNK_LOADED, true);
+            npc.data().set(NPC.Metadata.SPAWN_NODAMAGE_TICKS, 0); // we own the immunity window (Task 4)
             npc.setProtected(false);
+            anchor.getChunk().load();                 // KEEP_CHUNK_LOADED needs the chunk loaded at spawn
             if (!npc.spawn(anchor, SpawnReason.PLUGIN)) {
                 destroyQuietly(npc);
                 warn(session, "Citizens NPC spawn returned false; no bot body");
@@ -75,8 +82,8 @@ public final class CitizensBotBridge implements PracticeBotBridge {
                 destroyQuietly(npc);
                 return null;
             }
-            bot = new PracticeBot(uuid, living.getEntityId(), living.getUniqueId(),
-                    new CitizensBotBody(npc, living, manager.plugin()), anchor);
+            bot = new PracticeBot(uuid, new CitizensBotBody(npc, manager.plugin()), anchor);
+            bot.markSpawned(Bukkit.getCurrentTick());
             bot.setBridge(this);
             bot.setSettings(session.settings());
             bot.setOwnerId(session.ownerId());
@@ -86,7 +93,7 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             // Registry before setBot: listeners can recognise the bot from the first event.
             manager.registerBot(bot);
             session.setBot(bot);
-            syncVisibility(bot, session.ownerId());
+            PracticeBotVisibility.sync(bot);
             if (session.settings() != null) {
                 bot.applyKit(session.settings().kitContents());
             }
@@ -147,58 +154,32 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             return;
         }
         if (using) {
-            var equipment = bot.body().equipment();
-            boolean offhandShield = equipment != null
-                    && equipment.getItemInOffHand() != null
-                    && equipment.getItemInOffHand().getType() == Material.SHIELD;
-            bot.body().startUsing(offhandShield ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND);
+            EquipmentSlot slot = bot.shieldHand();
+            if (slot == null) {
+                return;
+            }
+            bot.body().startUsing(slot);
         } else {
             bot.body().stopUsing();
         }
     }
 
-    /** No-op: a real ServerPlayer runs the vanilla use-item tick. */
+    /** Ensures the shield is active: starts use on the shield hand if the active item is not a shield. */
     @Override
     public void nudgeActiveItem(PracticeBot bot) {
-    }
-
-    /** Shows the bot to its owner and hides it from every other online player. */
-    private void syncVisibility(PracticeBot bot, UUID ownerId) {
-        if (bot == null || bot.body() == null) {
-            return;
-        }
-        for (Player viewer : Bukkit.getOnlinePlayers()) {
-            if (PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
-                bot.body().hideFrom(viewer);
-            } else {
-                bot.body().showTo(viewer);
-            }
+        if (bot != null) {
+            bot.ensureShieldActive();
         }
     }
 
-    /** Hides a bot from a viewer; no-op for nulls and for the bot's owner. */
     @Override
     public void hideBotFrom(PracticeBot bot, Player viewer) {
-        if (bot == null || viewer == null || manager == null || manager.plugin() == null
-                || bot.body() == null || !bot.body().isValid()) {
-            return;
-        }
-        PracticeSession owner = manager.sessionOfBot(bot.uuid());
-        UUID ownerId = owner == null ? null : owner.ownerId();
-        if (!PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
-            return;
-        }
-        bot.body().hideFrom(viewer);
+        PracticeBotVisibility.hideBotFrom(bot, viewer);
     }
 
-    /** Shows a bot to a viewer; no-op for nulls. */
     @Override
     public void showBotTo(PracticeBot bot, Player viewer) {
-        if (bot == null || viewer == null || manager == null || manager.plugin() == null
-                || bot.body() == null || !bot.body().isValid()) {
-            return;
-        }
-        bot.body().showTo(viewer);
+        PracticeBotVisibility.showBotTo(bot, viewer);
     }
 
     private static void destroyQuietly(NPC npc) {
@@ -209,10 +190,5 @@ public final class CitizensBotBridge implements PracticeBotBridge {
                 // best-effort rollback; the caller warning still records the failure
             }
         }
-    }
-
-    private static String truncate(String value, int max) {
-        String text = value == null || value.isBlank() ? "PracticeBot" : value;
-        return text.length() <= max ? text : text.substring(0, max);
     }
 }

@@ -10,6 +10,8 @@ import org.mockbukkit.mockbukkit.MockBukkit;
 import org.pvpcore.features.practice.config.PracticeConfig;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BotSettingsTest {
 
@@ -42,5 +44,24 @@ class BotSettingsTest {
         settings.getKitContents()[0].setAmount(5); // mutating the copy must not leak in
         assertEquals(1, settings.getKitContents()[0].getAmount());
         assertEquals("test", settings.activeKitLabel());
+    }
+
+    @Test
+    void handSettingsDefaultClampAndCopy() {
+        BotSettings settings = new BotSettings(PracticeConfig.from(new YamlConfiguration()));
+        assertEquals(BotHand.AUTO, settings.getTotemHand());
+        assertEquals(BotHand.AUTO, settings.getShieldHand());
+        assertFalse(settings.isDoubleTotem());
+
+        settings.setTotemHand(BotHand.MAINHAND);
+        settings.setShieldHand(BotHand.OFFHAND);
+        settings.setDoubleTotem(true);
+        settings.setTotemHand(null); // clamped to AUTO, never null
+        assertEquals(BotHand.AUTO, settings.getTotemHand());
+
+        BotSettings copy = settings.copy();
+        assertEquals(BotHand.OFFHAND, copy.getShieldHand());
+        assertTrue(copy.isDoubleTotem());
+        assertEquals(BotHand.AUTO, copy.getTotemHand());
     }
 }

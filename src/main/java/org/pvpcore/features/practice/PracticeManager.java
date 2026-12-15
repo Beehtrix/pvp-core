@@ -65,12 +65,12 @@ public final class PracticeManager {
         this.hurtFlashSink = sink;
     }
 
-    /** Relays a hurt flash to the bot's owner; no-op without a sink or session. */
-    public void flashHurt(PracticeBot bot, float yaw) {
+    /** Relays a hurt flash to the bot's owner; false without a sink, session or delivery. */
+    public boolean flashHurt(PracticeBot bot, float yaw) {
         if (hurtFlashSink == null || bot == null || sessionOfBot(bot.uuid()) == null) {
-            return;
+            return false;
         }
-        hurtFlashSink.flash(bot, yaw);
+        return hurtFlashSink.flash(bot, yaw);
     }
 
     public void setSessionEndHook(java.util.function.Consumer<UUID> hook) {
@@ -202,20 +202,46 @@ public final class PracticeManager {
         if (session == null) {
             return;
         }
-        sessionEndHook.accept(ownerId);
-        if (session.bot() != null) {
-            PracticeBot bot = session.bot();
+        try {
+            sessionEndHook.accept(ownerId);
+            removeSessionBot(session);
+        } finally {
+            try {
+                if (session.gridSlot() >= 0) {
+                    bySlot.remove(session.gridSlot(), session);
+                    dimension.destroyArena(session);
+                }
+            } finally {
+                returnOwner(session, reason);
+            }
+        }
+    }
+
+    /** Bridge removal with an unregister fallback: a throwing bridge must not leak the bot or the session bot reference. */
+    private void removeSessionBot(PracticeSession session) {
+        PracticeBot bot = session.bot();
+        if (bot == null) {
+            return;
+        }
+        try {
             if (bridge != null) {
                 bridge.remove(bot);
             } else {
                 unregisterBot(bot);
             }
+        } catch (RuntimeException failure) {
+            if (plugin != null) {
+                plugin.getLogger().warning("practice: bot removal failed for owner "
+                        + session.ownerId() + ": " + failure.getMessage());
+            }
+            unregisterBot(bot);
+        } finally {
             session.setBot(null);
         }
-        if (session.gridSlot() >= 0) {
-            bySlot.remove(session.gridSlot(), session);
-            dimension.destroyArena(session);
-        }
+    }
+
+    private void returnOwner(PracticeSession session, EndReason reason) {
+        UUID ownerId = session.ownerId();
         Player player = Bukkit.getPlayer(ownerId);
         boolean returnOwner = player != null && player.isOnline()
                 && reason != EndReason.QUIT && reason != EndReason.TELEPORT && reason != EndReason.SWITCH
@@ -237,7 +263,14 @@ public final class PracticeManager {
 
     public void endAll(EndReason reason) {
         for (UUID id : new ArrayList<>(sessions.keySet())) {
-            endSession(id, reason);
+            try {
+                endSession(id, reason);
+            } catch (RuntimeException failure) {
+                if (plugin != null) {
+                    plugin.getLogger().warning("practice: ending session failed for owner "
+                            + id + ": " + failure.getMessage());
+                }
+            }
         }
     }
 
@@ -295,13 +328,17 @@ public final class PracticeManager {
         return bots.containsKey(id);
     }
 
-    /** Bot whose mannequin entity UUID matches; derived at lookup time so respawn leaves no stale mapping. */
+    /**
+     * Bot whose entity UUID matches; derived at lookup time so respawn leaves no
+     * stale mapping. Falls back to the bot's last live UUID: Citizens despawns the
+     * NPC on death before the death event is handled.
+     */
     public PracticeBot botByEntityUuid(UUID entityUuid) {
         if (entityUuid == null) {
             return null;
         }
         for (PracticeBot bot : bots.values()) {
-            if (entityUuid.equals(bot.entityUuid())) {
+            if (entityUuid.equals(bot.entityUuid()) || entityUuid.equals(bot.lastKnownEntityUuid())) {
                 return bot;
             }
         }
@@ -339,19 +376,19 @@ public final class PracticeManager {
             return;
         }
         PracticeSession target = session;
+        long delay = session.respawnBreaker().recordDeath(Bukkit.getCurrentTick());
         bridge.remove(old);
         target.setBot(null);
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            if (sessions.get(target.ownerId()) != target) {
-                return;
-            }
-            PracticeBot fresh = bridge.spawn(target);
-            if (fresh != null) {
-                fresh.finishRespawn();
-            } else {
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            try {
+                if (sessions.get(target.ownerId()) != target) {
+                    return;
+                }
+                bridge.spawn(target);
+            } finally {
                 old.finishRespawn();
             }
-        });
+        }, delay);
     }
 
     public Collection<PracticeBot> bots() {
@@ -384,6 +421,9 @@ public final class PracticeManager {
         PracticeBot bot = bridge.spawn(session);
         if (bot != null) {
             messages(owner, "bot-summoned");
+        } else {
+            messages(owner, "unavailable", "reason",
+                    bridge.isAvailable() ? "bot spawn failed" : bridge.unavailableDetail());
         }
     }
 

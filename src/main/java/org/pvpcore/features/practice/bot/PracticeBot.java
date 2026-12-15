@@ -13,6 +13,7 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.pvpcore.features.practice.gui.BotInventoryMapping;
+import org.pvpcore.features.practice.model.BotHands;
 import org.pvpcore.features.practice.model.BotSettings;
 
 import java.util.ArrayList;
@@ -29,12 +30,17 @@ public final class PracticeBot {
     /** Vanilla block-delay ticks before a raised shield blocks. */
     public static final int SHIELD_BLOCK_DELAY_TICKS = 5;
 
+    /** Vanilla shield max use duration in ticks. */
+    public static final int SHIELD_MAX_USE_TICKS = 72000;
+
+    /** Spawn-immunity window: 2x the 10-tick kinetic contact period. */
+    public static final int SPAWN_IMMUNITY_TICKS = 20;
+
     private final UUID uuid;
-    private final int entityId;
-    private final UUID entityUuid;
     private final PracticeBotBody body;
     private final Location spawnAnchor;
     private final AtomicBoolean respawning = new AtomicBoolean();
+    private UUID lastEntityUuid;
     private ItemStack[] reserve = new ItemStack[BotInventoryMapping.RESERVE_SLOTS];
     private PracticeBotBridge bridge;
     private BotSettings settings;
@@ -45,17 +51,19 @@ public final class PracticeBot {
     private long lastDamageMs;
     private long lastRegearMs;
     private long refillGeneration;
-    private long shieldRaisedTick;
+    private long spawnedAtTick = -1;
     private long lastHurtFlashTick = -HurtFlash.HURT_WINDOW_TICKS;
-    private boolean shieldRaised;
 
-    public PracticeBot(UUID uuid, int entityId, UUID entityUuid, PracticeBotBody body,
-                       Location spawnAnchor) {
+    public PracticeBot(UUID uuid, PracticeBotBody body, Location spawnAnchor) {
         this.uuid = uuid;
-        this.entityId = entityId;
-        this.entityUuid = entityUuid;
         this.body = body;
         this.spawnAnchor = spawnAnchor == null ? null : spawnAnchor.clone();
+    }
+
+    /** Profile/display name truncated to 16 chars; blank/null falls back to "PracticeBot". */
+    public static String displayName(String configured) {
+        String text = configured == null || configured.isBlank() ? "PracticeBot" : configured;
+        return text.length() <= 16 ? text : text.substring(0, 16);
     }
 
     public UUID uuid() { return uuid; }
@@ -69,10 +77,25 @@ public final class PracticeBot {
         return UUID.nameUUIDFromBytes(seed.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
-    public int entityId() { return entityId; }
+    public int entityId() { return body == null ? -1 : body.entityId(); }
 
-    /** The body's own UUID (random per spawn), captured at construction. */
-    public UUID entityUuid() { return entityUuid; }
+    /**
+     * The body's own UUID, resolved live so entity recreation is followed. The
+     * last non-null value is kept: Citizens despawns a dead NPC before the death
+     * event finishes, and the death lookup must still find this bot.
+     */
+    public UUID entityUuid() {
+        UUID live = body == null ? null : body.entityUuid();
+        if (live != null) {
+            lastEntityUuid = live;
+        }
+        return live;
+    }
+
+    /** Last live entity UUID seen; survives a despawned body. */
+    public UUID lastKnownEntityUuid() { return lastEntityUuid; }
+
+    public UUID ownerId() { return ownerId; }
 
     public PracticeBotBody body() { return body; }
 
@@ -101,9 +124,59 @@ public final class PracticeBot {
     /** Splits a 41-slot kit template into the reserve plus body equipment. */
     public void applyKit(ItemStack[] template41) {
         refillGeneration++;
-        reserve = BotInventoryMapping.reserveOf(template41);
+        ItemStack[] applied = template41;
+        BotHands.Layout layout = null;
+        if (settings != null) {
+            boolean kitHasShield = template41 != null && template41.length > BotSettings.OFFHAND_SLOT
+                    && ((template41[0] != null && template41[0].getType() == Material.SHIELD)
+                    || (template41[BotSettings.OFFHAND_SLOT] != null
+                    && template41[BotSettings.OFFHAND_SLOT].getType() == Material.SHIELD));
+            layout = settings.handLayout(kitHasShield);
+            applied = BotHands.applyToTemplate(template41, layout);
+        }
+        reserve = BotInventoryMapping.reserveOf(applied);
         if (body != null) {
-            BotInventoryMapping.applyToEquipment(body.equipment(), template41);
+            BotInventoryMapping.applyToEquipment(body.equipment(), applied);
+            if (layout != null) {
+                equipTotemsFromReserve(layout);
+            }
+        }
+    }
+
+    /**
+     * Proactively equips reserve totems into the resolved totem hand(s). An explicit
+     * hand overrides the authored item (displaced to the first free reserve slot);
+     * AUTO resolves to no hand, so authored items win. Empty reserve: nothing changes.
+     */
+    private void equipTotemsFromReserve(BotHands.Layout layout) {
+        if (layout.totemBothHands()) {
+            equipTotemFromReserve(EquipmentSlot.HAND);
+            equipTotemFromReserve(EquipmentSlot.OFF_HAND);
+        } else if (layout.totemHand() != null) {
+            equipTotemFromReserve(layout.totemHand());
+        }
+    }
+
+    private void equipTotemFromReserve(EquipmentSlot hand) {
+        if (body == null || body.equipment() == null || hand == null) {
+            return;
+        }
+        var equipment = body.equipment();
+        ItemStack held = equipment.getItem(hand);
+        if (held != null && held.getType() == Material.TOTEM_OF_UNDYING) {
+            return;
+        }
+        if (BotDecisions.takeTotemFromReserve(reserve) == BotDecisions.NO_TOTEM) {
+            return;
+        }
+        equipment.setItem(hand, new ItemStack(Material.TOTEM_OF_UNDYING, 1));
+        if (held != null) {
+            for (int i = 0; i < reserve.length; i++) {
+                if (reserve[i] == null) {
+                    reserve[i] = held;
+                    break;
+                }
+            }
         }
     }
 
@@ -118,10 +191,13 @@ public final class PracticeBot {
         }
         faceNearestThreat();
         boolean desired = settings != null && settings.isAutoShield() && hasShield()
-                && !isShieldStunned();
-        setShieldRaised(desired);
-        if (shieldRaised && bridge != null) {
-            bridge.nudgeActiveItem(this);
+                && !isShieldStunned() && settings.handLayout(true).shieldHand() != null;
+        if (desired) {
+            if (bridge != null) {
+                bridge.nudgeActiveItem(this);
+            }
+        } else if (hasActiveShield()) {
+            lowerShield();
         }
         if (settings != null) {
             applyRegen();
@@ -154,6 +230,7 @@ public final class PracticeBot {
     private void applyRegen() {
         long now = Bukkit.getCurrentTick();
         double maxHealth = body.maxHealth();
+        body.pinVanillaRegen();
         if (BotDecisions.regenDue(settings.isNaturalRegen(), body.health(),
                 maxHealth, now, nextRegenTick)) {
             body.setHealth(Math.min(maxHealth, body.health() + 1));
@@ -197,9 +274,30 @@ public final class PracticeBot {
         int delay = (int) BotDecisions.totemRefillDelayTicks(settings.getPingMs());
         long capturedGeneration = refillGeneration;
         Plugin owner = plugin;
-        if (owner != null) {
-            Bukkit.getScheduler().runTaskLater(owner, () -> refillTotem(hand, capturedGeneration), delay);
+        if (owner == null) {
+            return;
         }
+        BotHands.Layout layout = settings.handLayout(equipmentHasShield());
+        if (layout.totemBothHands()) {
+            Bukkit.getScheduler().runTaskLater(owner,
+                    () -> refillTotem(EquipmentSlot.HAND, capturedGeneration), delay);
+            Bukkit.getScheduler().runTaskLater(owner,
+                    () -> refillTotem(EquipmentSlot.OFF_HAND, capturedGeneration), delay);
+        } else {
+            EquipmentSlot refill = BotHands.refillHand(layout, hand);
+            Bukkit.getScheduler().runTaskLater(owner, () -> refillTotem(refill, capturedGeneration), delay);
+        }
+    }
+
+    private boolean equipmentHasShield() {
+        if (body == null || body.equipment() == null) {
+            return false;
+        }
+        var equipment = body.equipment();
+        ItemStack main = equipment.getItemInMainHand();
+        ItemStack off = equipment.getItemInOffHand();
+        return (main != null && main.getType() == Material.SHIELD)
+                || (off != null && off.getType() == Material.SHIELD);
     }
 
     /**
@@ -227,24 +325,68 @@ public final class PracticeBot {
     }
 
     /**
-     * Raises/lowers the shield only on a state change; startUsingItem must not be
-     * re-called while raised (it would restart the block-delay timer). The per-tick
-     * nudge in {@link #tick()} keeps blocking engaged instead.
+     * The shield hand: OFF_HAND when the offhand holds a shield, else HAND when
+     * the mainhand does, else null.
      */
-    private void setShieldRaised(boolean desired) {
-        if (desired == shieldRaised || bridge == null) {
-            return;
+    public EquipmentSlot shieldHand() {
+        if (body == null || body.equipment() == null) {
+            return null;
         }
-        shieldRaised = desired;
-        if (desired) {
-            shieldRaisedTick = Bukkit.getCurrentTick();
+        var equipment = body.equipment();
+        ItemStack offhand = equipment.getItemInOffHand();
+        if (offhand != null && offhand.getType() == Material.SHIELD) {
+            return EquipmentSlot.OFF_HAND;
         }
-        bridge.setUsingShield(this, desired);
+        ItemStack mainhand = equipment.getItemInMainHand();
+        if (mainhand != null && mainhand.getType() == Material.SHIELD) {
+            return EquipmentSlot.HAND;
+        }
+        return null;
     }
 
-    /** Tracked raise state once the vanilla block delay elapses; {@code isBlocking()} does not exist at the 1.21.11 floor. */
+    /** The body reports an active shield item; shared by both backends. */
+    public boolean hasActiveShield() {
+        return body != null && body.hasActiveShield();
+    }
+
+    /**
+     * Starts use on the shield hand when the active item is not a shield.
+     */
+    public boolean ensureShieldActive() {
+        if (body == null) {
+            return false;
+        }
+        if (body.hasActiveShield()) {
+            return true;
+        }
+        EquipmentSlot hand = shieldHand();
+        if (hand == null || bridge == null) {
+            return false;
+        }
+        bridge.setUsingShield(this, true);
+        return true;
+    }
+
+    /** Blocking is read from the body; the tracked raise belief is gone. */
     public boolean isBlockingTracked() {
-        return shieldRaised && Bukkit.getCurrentTick() - shieldRaisedTick >= SHIELD_BLOCK_DELAY_TICKS;
+        return body != null && body.isActivelyBlocking();
+    }
+
+    /** Lowers the shield (the body owns the real active-item state now). */
+    public void lowerShield() {
+        if (bridge != null) {
+            bridge.setUsingShield(this, false);
+        }
+    }
+
+    /**
+     * A recreated entity carries no active item. The tracked raise belief is gone
+     * (blocking is read from the body), so there is nothing to reset; the next
+     * tick re-raises through the bridge. The stun cooldown is time-based on the
+     * bot, not the entity, so it is kept. Package-private: called by the
+     * Citizens rebinder only.
+     */
+    void onBodyRecreated() {
     }
 
     /**
@@ -256,7 +398,7 @@ public final class PracticeBot {
         if (now < shieldDisabledUntilTick) {
             return;
         }
-        setShieldRaised(false);
+        lowerShield();
         double seconds = settings == null ? 0 : settings.getShieldCooldownSeconds();
         shieldDisabledUntilTick = BotDecisions.shieldDisabledUntilTick(now, seconds);
     }
@@ -267,6 +409,15 @@ public final class PracticeBot {
 
     public long shieldDisabledUntilTick() {
         return shieldDisabledUntilTick;
+    }
+
+    public void markSpawned(long tick) {
+        spawnedAtTick = tick;
+    }
+
+    /** Strictly before {@code spawnedAtTick + SPAWN_IMMUNITY_TICKS}; unmarked bots are never immune. */
+    public boolean isSpawnImmune(long nowTick) {
+        return spawnedAtTick >= 0 && nowTick - spawnedAtTick < SPAWN_IMMUNITY_TICKS;
     }
 
     /** Atomic guard: a same-tick burst of lethal damage can never spawn duplicates. */

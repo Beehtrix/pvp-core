@@ -1,5 +1,7 @@
 package org.pvpcore.features.practice.bot;
 
+import org.pvpcore.util.VersionSupport;
+
 /** Pure backend decision; runs before any Citizens bridge class is loaded. */
 public final class BotBackendSelector {
 
@@ -19,9 +21,9 @@ public final class BotBackendSelector {
         if (!citizensEnabled) {
             return new Decision(BotBackend.MANNEQUIN, "Citizens is installed but disabled");
         }
-        if (!CitizensGate.supportsServer(serverVersion)) {
+        if (!CitizensGate.supportsServer(serverVersion) || !VersionSupport.isSupported(serverVersion)) {
             return new Decision(BotBackend.MANNEQUIN,
-                    "Citizens does not support server " + serverVersion);
+                    "Citizens/server " + serverVersion + " outside supported range");
         }
         return new Decision(BotBackend.CITIZENS, "Citizens is installed and supported");
     }

@@ -63,12 +63,14 @@ public final class BotDecisions {
     }
 
     /**
-     * True iff an axe hit should stun the shield now: the bot is tracked as
-     * blocking and is not already stunned (a stun never refreshes while stunned).
+     * True iff an axe hit should stun the shield now: the hit was actually
+     * blocked and the bot is not already stunned (a stun never refreshes while
+     * stunned). A fully absorbed non-blocked hit also reports zero final damage;
+     * accepted, see PracticeListener.
      */
-    public static boolean shieldStunApplies(boolean trackedBlocking, long nowTick,
+    public static boolean shieldStunApplies(boolean actuallyBlocked, long nowTick,
                                             long shieldDisabledUntilTick) {
-        return trackedBlocking && nowTick >= shieldDisabledUntilTick;
+        return actuallyBlocked && nowTick >= shieldDisabledUntilTick;
     }
 
     /** True iff a passive regen heal is due this tick. */

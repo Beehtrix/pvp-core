@@ -25,26 +25,30 @@ public final class HurtFlashRelay implements HurtFlashSink {
         return manager == null ? null : new HurtFlashRelay(manager);
     }
 
+    /** @return true only after the hurt-animation packet was sent to the owner */
     @Override
-    public void flash(PracticeBot bot, float yaw) {
+    public boolean flash(PracticeBot bot, float yaw) {
         try {
             if (bot == null) {
-                return;
+                return false;
             }
             PracticeSession session = manager.sessionOfBot(bot.uuid());
             if (session == null) {
-                return;
+                return false;
             }
             Player owner = Bukkit.getPlayer(session.ownerId());
             if (owner == null || !owner.isOnline()) {
-                return;
+                return false;
             }
             User user = PacketEvents.getAPI().getPlayerManager().getUser(owner);
-            if (user != null) {
-                user.sendPacketSilently(new WrapperPlayServerHurtAnimation(bot.entityId(), yaw));
+            if (user == null) {
+                return false;
             }
+            user.sendPacketSilently(new WrapperPlayServerHurtAnimation(bot.entityId(), yaw));
+            return true;
         } catch (Throwable ignored) {
             // A relay failure must never break damage handling.
+            return false;
         }
     }
 }

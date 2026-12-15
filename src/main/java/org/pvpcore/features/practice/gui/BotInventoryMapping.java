@@ -66,9 +66,11 @@ public final class BotInventoryMapping {
     }
 
     /**
-     * Shield occupies the offhand by design (auto-shield precedence); the 2 totems sit in reserve and
-     * only enter a hand via refill after a pop from a kit that starts with a hand totem, so totem
-     * drills should load a kit like the public OP kit or edit the bot inventory.
+     * The starter kit authors the shield in the offhand, but that is no longer fixed:
+     * {@code BotHands} resolves the configured shield/totem hands at applyKit time
+     * and may swap slots 0/40. The 2 totems sit in reserve and only enter a hand via
+     * refill after a pop from a kit that starts with a hand totem, so totem drills
+     * should load a kit like the public OP kit or edit the bot inventory.
      */
     public static ItemStack[] starterKit() {
         ItemStack[] kit = new ItemStack[BotSettings.KIT_SLOTS];
