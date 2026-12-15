@@ -1,0 +1,181 @@
+package org.pvpcore.features.practice.bot;
+
+import net.citizensnpcs.api.CitizensAPI;
+import net.citizensnpcs.api.event.SpawnReason;
+import net.citizensnpcs.api.npc.NPC;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.EquipmentSlot;
+import org.pvpcore.features.practice.PracticeManager;
+import org.pvpcore.features.practice.model.PracticeSession;
+
+import java.util.UUID;
+
+/**
+ * Bridge primitives for the Citizens bot, used by {@link PracticeBot}.
+ * Server thread only. Only loaded behind {@link CitizensGate} once Citizens
+ * is eligible; a new NPC is created per spawn (respawn removes + respawns).
+ */
+public final class CitizensBotBridge implements PracticeBotBridge {
+
+    private final PracticeManager manager;
+
+    public CitizensBotBridge(PracticeManager manager) {
+        this.manager = manager;
+    }
+
+    @Override
+    public boolean isAvailable() {
+        return CitizensAPI.hasImplementation();
+    }
+
+    @Override
+    public String unavailableDetail() {
+        return "Citizens API implementation is not available";
+    }
+
+    @Override
+    public PracticeBot spawn(PracticeSession session) {
+        if (manager == null || session == null) {
+            return null;
+        }
+        if (session.bot() != null) {
+            return session.bot();
+        }
+        Location anchor = session.arenaCenter() != null ? session.arenaCenter() : session.returnLocation();
+        if (anchor == null || anchor.getWorld() == null) {
+            return null;
+        }
+        UUID uuid = PracticeBot.uuidFor(session.ownerId(), session.gridSlot());
+        String name = truncate(manager.config() == null ? null : manager.config().botName(), 16);
+        NPC npc = null;
+        PracticeBot bot = null;
+        try {
+            npc = CitizensAPI.getNPCRegistry().createNPC(EntityType.PLAYER, name);
+            if (npc == null) {
+                return null;
+            }
+            npc.data().set(NPC.Metadata.REMOVE_FROM_PLAYERLIST, true);
+            npc.data().set(NPC.Metadata.REMOVE_FROM_TABLIST, true);
+            npc.data().set(NPC.Metadata.SHOULD_SAVE, false);
+            npc.setProtected(false);
+            npc.spawn(anchor, SpawnReason.PLUGIN);
+            Entity spawned = npc.getEntity();
+            if (!(spawned instanceof LivingEntity living)) {
+                destroyQuietly(npc);
+                return null;
+            }
+            bot = new PracticeBot(uuid, living.getEntityId(), living.getUniqueId(),
+                    new CitizensBotBody(npc, living, manager.plugin()), anchor);
+            bot.setBridge(this);
+            bot.setSettings(session.settings());
+            bot.setOwnerId(session.ownerId());
+            bot.setPlugin(manager.plugin());
+            // Registry before setBot: listeners can recognise the bot from the first event.
+            manager.registerBot(bot);
+            session.setBot(bot);
+            if (manager.plugin() != null) {
+                Player owner = Bukkit.getPlayer(session.ownerId());
+                if (owner != null && owner.isOnline()) {
+                    bot.body().showTo(owner);
+                }
+            }
+            if (session.settings() != null) {
+                bot.applyKit(session.settings().kitContents());
+            }
+        } catch (Exception failure) {
+            destroyQuietly(npc);
+            if (bot != null) {
+                manager.unregisterBot(bot);
+            }
+            session.setBot(null);
+            if (manager.plugin() != null) {
+                manager.plugin().getLogger().warning("practice: bot spawn wiring failed for owner "
+                        + session.ownerId() + ": " + failure.getMessage());
+            }
+            return null;
+        }
+        return bot;
+    }
+
+    @Override
+    public void remove(PracticeBot bot) {
+        if (bot == null) {
+            return;
+        }
+        try {
+            if (bot.body() != null) {
+                bot.body().remove();
+            }
+        } finally {
+            if (manager != null) {
+                manager.unregisterBot(bot);
+            }
+        }
+    }
+
+    @Override
+    public void setUsingShield(PracticeBot bot, boolean using) {
+        if (bot == null || bot.body() == null || !bot.body().isValid()) {
+            return;
+        }
+        if (using) {
+            var equipment = bot.body().equipment();
+            boolean offhandShield = equipment != null
+                    && equipment.getItemInOffHand() != null
+                    && equipment.getItemInOffHand().getType() == Material.SHIELD;
+            bot.body().startUsing(offhandShield ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND);
+        } else {
+            bot.body().stopUsing();
+        }
+    }
+
+    /** No-op: a real ServerPlayer runs the vanilla use-item tick. */
+    @Override
+    public void nudgeActiveItem(PracticeBot bot) {
+    }
+
+    /** Hides a bot from a viewer; no-op for nulls and for the bot's owner. */
+    @Override
+    public void hideBotFrom(PracticeBot bot, Player viewer) {
+        if (bot == null || viewer == null || manager == null || manager.plugin() == null
+                || bot.body() == null || !bot.body().isValid()) {
+            return;
+        }
+        PracticeSession owner = manager.sessionOfBot(bot.uuid());
+        if (owner != null && owner.ownerId().equals(viewer.getUniqueId())) {
+            return;
+        }
+        bot.body().hideFrom(viewer);
+    }
+
+    /** Shows a bot to a viewer; no-op for nulls. */
+    @Override
+    public void showBotTo(PracticeBot bot, Player viewer) {
+        if (bot == null || viewer == null || manager == null || manager.plugin() == null
+                || bot.body() == null || !bot.body().isValid()) {
+            return;
+        }
+        bot.body().showTo(viewer);
+    }
+
+    private static void destroyQuietly(NPC npc) {
+        if (npc != null) {
+            try {
+                npc.destroy();
+            } catch (Exception ignored) {
+                // best-effort rollback; the caller warning still records the failure
+            }
+        }
+    }
+
+    private static String truncate(String value, int max) {
+        String text = value == null || value.isBlank() ? "PracticeBot" : value;
+        return text.length() <= max ? text : text.substring(0, max);
+    }
+}
