@@ -3,7 +3,6 @@ package org.pvpcore.features.practice.bot;
 import net.citizensnpcs.api.CitizensAPI;
 import net.citizensnpcs.api.event.SpawnReason;
 import net.citizensnpcs.api.npc.NPC;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Entity;
@@ -53,7 +52,7 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             return null;
         }
         UUID uuid = PracticeBot.uuidFor(session.ownerId(), session.gridSlot());
-        String name = truncate(manager.config() == null ? null : manager.config().botName(), 16);
+        String name = PracticeBot.displayName(manager.config() == null ? null : manager.config().botName());
         NPC npc = null;
         PracticeBot bot = null;
         try {
@@ -75,8 +74,7 @@ public final class CitizensBotBridge implements PracticeBotBridge {
                 destroyQuietly(npc);
                 return null;
             }
-            bot = new PracticeBot(uuid, living.getEntityId(), living.getUniqueId(),
-                    new CitizensBotBody(npc, living, manager.plugin()), anchor);
+            bot = new PracticeBot(uuid, new CitizensBotBody(npc, living, manager.plugin()), anchor);
             bot.setBridge(this);
             bot.setSettings(session.settings());
             bot.setOwnerId(session.ownerId());
@@ -86,7 +84,7 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             // Registry before setBot: listeners can recognise the bot from the first event.
             manager.registerBot(bot);
             session.setBot(bot);
-            syncVisibility(bot, session.ownerId());
+            PracticeBotVisibility.sync(bot);
             if (session.settings() != null) {
                 bot.applyKit(session.settings().kitContents());
             }
@@ -162,43 +160,14 @@ public final class CitizensBotBridge implements PracticeBotBridge {
     public void nudgeActiveItem(PracticeBot bot) {
     }
 
-    /** Shows the bot to its owner and hides it from every other online player. */
-    private void syncVisibility(PracticeBot bot, UUID ownerId) {
-        if (bot == null || bot.body() == null) {
-            return;
-        }
-        for (Player viewer : Bukkit.getOnlinePlayers()) {
-            if (PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
-                bot.body().hideFrom(viewer);
-            } else {
-                bot.body().showTo(viewer);
-            }
-        }
-    }
-
-    /** Hides a bot from a viewer; no-op for nulls and for the bot's owner. */
     @Override
     public void hideBotFrom(PracticeBot bot, Player viewer) {
-        if (bot == null || viewer == null || manager == null || manager.plugin() == null
-                || bot.body() == null || !bot.body().isValid()) {
-            return;
-        }
-        PracticeSession owner = manager.sessionOfBot(bot.uuid());
-        UUID ownerId = owner == null ? null : owner.ownerId();
-        if (!PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
-            return;
-        }
-        bot.body().hideFrom(viewer);
+        PracticeBotVisibility.hideBotFrom(bot, viewer);
     }
 
-    /** Shows a bot to a viewer; no-op for nulls. */
     @Override
     public void showBotTo(PracticeBot bot, Player viewer) {
-        if (bot == null || viewer == null || manager == null || manager.plugin() == null
-                || bot.body() == null || !bot.body().isValid()) {
-            return;
-        }
-        bot.body().showTo(viewer);
+        PracticeBotVisibility.showBotTo(bot, viewer);
     }
 
     private static void destroyQuietly(NPC npc) {
@@ -209,10 +178,5 @@ public final class CitizensBotBridge implements PracticeBotBridge {
                 // best-effort rollback; the caller warning still records the failure
             }
         }
-    }
-
-    private static String truncate(String value, int max) {
-        String text = value == null || value.isBlank() ? "PracticeBot" : value;
-        return text.length() <= max ? text : text.substring(0, max);
     }
 }

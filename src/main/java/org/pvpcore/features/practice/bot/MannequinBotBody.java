@@ -33,12 +33,6 @@ public final class MannequinBotBody implements PracticeBotBody {
     @Override public void setHealth(double health) { mannequin.setHealth(health); }
     @Override public double maxHealth() { return mannequin.getMaxHealth(); }
     @Override public AttributeInstance attribute(Attribute attribute) { return mannequin.getAttribute(attribute); }
-    @Override public void setRotation(float yaw, float pitch) { mannequin.setRotation(yaw, pitch); }
-
-    @Override
-    public void setHeadYaw(float yaw) {
-        mannequin.setRotation(yaw, mannequin.getLocation().getPitch());
-    }
 
     @Override
     public void lookAt(Location target) {

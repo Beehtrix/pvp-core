@@ -30,8 +30,6 @@ public final class PracticeBot {
     public static final int SHIELD_BLOCK_DELAY_TICKS = 5;
 
     private final UUID uuid;
-    private final int entityId;
-    private final UUID entityUuid;
     private final PracticeBotBody body;
     private final Location spawnAnchor;
     private final AtomicBoolean respawning = new AtomicBoolean();
@@ -49,13 +47,16 @@ public final class PracticeBot {
     private long lastHurtFlashTick = -HurtFlash.HURT_WINDOW_TICKS;
     private boolean shieldRaised;
 
-    public PracticeBot(UUID uuid, int entityId, UUID entityUuid, PracticeBotBody body,
-                       Location spawnAnchor) {
+    public PracticeBot(UUID uuid, PracticeBotBody body, Location spawnAnchor) {
         this.uuid = uuid;
-        this.entityId = entityId;
-        this.entityUuid = entityUuid;
         this.body = body;
         this.spawnAnchor = spawnAnchor == null ? null : spawnAnchor.clone();
+    }
+
+    /** Profile/display name truncated to 16 chars; blank/null falls back to "PracticeBot". */
+    public static String displayName(String configured) {
+        String text = configured == null || configured.isBlank() ? "PracticeBot" : configured;
+        return text.length() <= 16 ? text : text.substring(0, 16);
     }
 
     public UUID uuid() { return uuid; }
@@ -69,10 +70,12 @@ public final class PracticeBot {
         return UUID.nameUUIDFromBytes(seed.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
-    public int entityId() { return entityId; }
+    public int entityId() { return body == null ? -1 : body.entityId(); }
 
-    /** The body's own UUID (random per spawn), captured at construction. */
-    public UUID entityUuid() { return entityUuid; }
+    /** The body's own UUID, resolved live so entity recreation is followed. */
+    public UUID entityUuid() { return body == null ? null : body.entityUuid(); }
+
+    public UUID ownerId() { return ownerId; }
 
     public PracticeBotBody body() { return body; }
 

@@ -384,6 +384,9 @@ public final class PracticeManager {
         PracticeBot bot = bridge.spawn(session);
         if (bot != null) {
             messages(owner, "bot-summoned");
+        } else {
+            messages(owner, "unavailable", "reason",
+                    bridge.isAvailable() ? "bot spawn failed" : bridge.unavailableDetail());
         }
     }
 

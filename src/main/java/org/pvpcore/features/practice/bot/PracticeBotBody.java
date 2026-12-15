@@ -22,8 +22,6 @@ public interface PracticeBotBody {
     void setHealth(double health);
     double maxHealth();
     AttributeInstance attribute(Attribute attribute);
-    void setRotation(float yaw, float pitch);
-    void setHeadYaw(float yaw);
     void lookAt(Location target);
     void startUsing(EquipmentSlot slot);
     void stopUsing();

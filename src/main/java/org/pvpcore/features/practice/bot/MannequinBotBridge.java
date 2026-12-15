@@ -1,7 +1,6 @@
 package org.pvpcore.features.practice.bot;
 
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -63,7 +62,7 @@ public class MannequinBotBridge implements PracticeBotBridge {
         }
         World world = anchor.getWorld();
         UUID uuid = PracticeBot.uuidFor(session.ownerId(), session.gridSlot());
-        String name = truncate(manager.config() == null ? null : manager.config().botName(), 16);
+        String name = PracticeBot.displayName(manager.config() == null ? null : manager.config().botName());
         boolean immovable = session.settings() == null || !session.settings().isKnockbackEnabled();
         Mannequin mannequin = world.spawn(anchor, Mannequin.class, CreatureSpawnEvent.SpawnReason.CUSTOM,
                 false, m -> {
@@ -79,8 +78,7 @@ public class MannequinBotBridge implements PracticeBotBridge {
         if (mannequin == null) {
             return null;
         }
-        PracticeBot bot = new PracticeBot(uuid, mannequin.getEntityId(), mannequin.getUniqueId(),
-                new MannequinBotBody(mannequin, manager.plugin()), anchor);
+        PracticeBot bot = new PracticeBot(uuid, new MannequinBotBody(mannequin, manager.plugin()), anchor);
         bot.setBridge(this);
         bot.setSettings(session.settings());
         bot.setOwnerId(session.ownerId());
@@ -91,7 +89,7 @@ public class MannequinBotBridge implements PracticeBotBridge {
         manager.registerBot(bot);
         session.setBot(bot);
         try {
-            syncVisibility(bot, session.ownerId());
+            PracticeBotVisibility.sync(bot);
             if (session.settings() != null) {
                 bot.applyKit(session.settings().kitContents());
             }
@@ -180,47 +178,13 @@ public class MannequinBotBridge implements PracticeBotBridge {
         entity.setActiveItemRemainingTime(maxUse - PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
     }
 
-    /** Shows the bot to its owner and hides it from every other online player. */
-    private void syncVisibility(PracticeBot bot, UUID ownerId) {
-        if (bot == null || bot.body() == null) {
-            return;
-        }
-        for (Player viewer : Bukkit.getOnlinePlayers()) {
-            if (PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
-                bot.body().hideFrom(viewer);
-            } else {
-                bot.body().showTo(viewer);
-            }
-        }
-    }
-
-    /** Hides a bot from a viewer; no-op for nulls and for the bot's owner. */
     @Override
     public void hideBotFrom(PracticeBot bot, Player viewer) {
-        if (bot == null || viewer == null || manager == null || manager.plugin() == null
-                || bot.body() == null || !bot.body().isValid()) {
-            return;
-        }
-        PracticeSession owner = manager.sessionOfBot(bot.uuid());
-        UUID ownerId = owner == null ? null : owner.ownerId();
-        if (!PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
-            return;
-        }
-        bot.body().hideFrom(viewer);
+        PracticeBotVisibility.hideBotFrom(bot, viewer);
     }
 
-    /** Shows a bot to a viewer; no-op for nulls. */
     @Override
     public void showBotTo(PracticeBot bot, Player viewer) {
-        if (bot == null || viewer == null || manager == null || manager.plugin() == null
-                || bot.body() == null || !bot.body().isValid()) {
-            return;
-        }
-        bot.body().showTo(viewer);
-    }
-
-    private static String truncate(String value, int max) {
-        String text = value == null || value.isBlank() ? "PracticeBot" : value;
-        return text.length() <= max ? text : text.substring(0, max);
+        PracticeBotVisibility.showBotTo(bot, viewer);
     }
 }

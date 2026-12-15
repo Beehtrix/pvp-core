@@ -38,14 +38,6 @@ public final class CitizensBotBody implements PracticeBotBody {
     @Override public void setHealth(double health) { entity.setHealth(health); }
     @Override public double maxHealth() { return entity.getMaxHealth(); }
     @Override public AttributeInstance attribute(Attribute attribute) { return entity.getAttribute(attribute); }
-    @Override public void setRotation(float yaw, float pitch) { entity.setRotation(yaw, pitch); }
-
-    @Override
-    public void setHeadYaw(float yaw) {
-        if (npc != null) {
-            npc.faceLocation(locationWithYaw(yaw));
-        }
-    }
 
     @Override
     public void lookAt(Location target) {
@@ -80,11 +72,5 @@ public final class CitizensBotBody implements PracticeBotBody {
                 npc.destroy();
             }
         }
-    }
-
-    private Location locationWithYaw(float yaw) {
-        Location location = entity.getLocation();
-        location.setYaw(yaw);
-        return location;
     }
 }
