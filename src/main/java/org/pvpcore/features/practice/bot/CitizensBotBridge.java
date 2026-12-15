@@ -83,12 +83,7 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             // Registry before setBot: listeners can recognise the bot from the first event.
             manager.registerBot(bot);
             session.setBot(bot);
-            if (manager.plugin() != null) {
-                Player owner = Bukkit.getPlayer(session.ownerId());
-                if (owner != null && owner.isOnline()) {
-                    bot.body().showTo(owner);
-                }
-            }
+            syncVisibility(bot, session.ownerId());
             if (session.settings() != null) {
                 bot.applyKit(session.settings().kitContents());
             }
@@ -164,6 +159,20 @@ public final class CitizensBotBridge implements PracticeBotBridge {
     public void nudgeActiveItem(PracticeBot bot) {
     }
 
+    /** Shows the bot to its owner and hides it from every other online player. */
+    private void syncVisibility(PracticeBot bot, UUID ownerId) {
+        if (bot == null || bot.body() == null) {
+            return;
+        }
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            if (PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
+                bot.body().hideFrom(viewer);
+            } else {
+                bot.body().showTo(viewer);
+            }
+        }
+    }
+
     /** Hides a bot from a viewer; no-op for nulls and for the bot's owner. */
     @Override
     public void hideBotFrom(PracticeBot bot, Player viewer) {
@@ -172,7 +181,8 @@ public final class CitizensBotBridge implements PracticeBotBridge {
             return;
         }
         PracticeSession owner = manager.sessionOfBot(bot.uuid());
-        if (owner != null && owner.ownerId().equals(viewer.getUniqueId())) {
+        UUID ownerId = owner == null ? null : owner.ownerId();
+        if (!PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
             return;
         }
         bot.body().hideFrom(viewer);

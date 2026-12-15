@@ -71,9 +71,10 @@ public final class PracticeListener implements Listener {
             for (org.pvpcore.features.practice.bot.PracticeBot bot : manager.bots()) {
                 PracticeSession owner = manager.sessionOfBot(bot.uuid());
                 if (owner != null && owner.ownerId().equals(joiner.getUniqueId())) {
-                    continue;
+                    manager.bridge().showBotTo(bot, joiner);
+                } else {
+                    manager.bridge().hideBotFrom(bot, joiner);
                 }
-                manager.bridge().hideBotFrom(bot, joiner);
             }
         }
     }

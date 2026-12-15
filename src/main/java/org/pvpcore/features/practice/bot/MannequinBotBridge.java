@@ -48,6 +48,7 @@ public class MannequinBotBridge implements PracticeBotBridge {
         return "Mannequin API is available at the 1.21.11 floor";
     }
 
+    @Override
     public PracticeBot spawn(PracticeSession session) {
         if (manager == null || session == null) {
             return null;
@@ -87,12 +88,7 @@ public class MannequinBotBridge implements PracticeBotBridge {
         manager.registerBot(bot);
         session.setBot(bot);
         try {
-            if (manager.plugin() != null) {
-                Player owner = Bukkit.getPlayer(session.ownerId());
-                if (owner != null && owner.isOnline()) {
-                    owner.showEntity(manager.plugin(), mannequin);
-                }
-            }
+            syncVisibility(bot, session.ownerId());
             if (session.settings() != null) {
                 bot.applyKit(session.settings().kitContents());
             }
@@ -115,6 +111,7 @@ public class MannequinBotBridge implements PracticeBotBridge {
         return bot;
     }
 
+    @Override
     public void remove(PracticeBot bot) {
         if (bot == null) {
             return;
@@ -130,6 +127,7 @@ public class MannequinBotBridge implements PracticeBotBridge {
         }
     }
 
+    @Override
     public void setUsingShield(PracticeBot bot, boolean using) {
         LivingEntity entity = bot == null ? null : bot.entity();
         if (bot == null || bot.body() == null || entity == null || !entity.isValid()) {
@@ -148,6 +146,7 @@ public class MannequinBotBridge implements PracticeBotBridge {
     }
 
     /** Per-tick while raised: keeps used-ticks past the block delay without restarting use. */
+    @Override
     public void nudgeActiveItem(PracticeBot bot) {
         LivingEntity entity = bot == null ? null : bot.entity();
         if (entity == null || !entity.isValid()) {
@@ -178,14 +177,30 @@ public class MannequinBotBridge implements PracticeBotBridge {
         entity.setActiveItemRemainingTime(maxUse - PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
     }
 
+    /** Shows the bot to its owner and hides it from every other online player. */
+    private void syncVisibility(PracticeBot bot, UUID ownerId) {
+        if (bot == null || bot.body() == null) {
+            return;
+        }
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            if (PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
+                bot.body().hideFrom(viewer);
+            } else {
+                bot.body().showTo(viewer);
+            }
+        }
+    }
+
     /** Hides a bot from a viewer; no-op for nulls and for the bot's owner. */
+    @Override
     public void hideBotFrom(PracticeBot bot, Player viewer) {
         if (bot == null || viewer == null || manager == null || manager.plugin() == null
                 || bot.body() == null || !bot.body().isValid()) {
             return;
         }
         PracticeSession owner = manager.sessionOfBot(bot.uuid());
-        if (owner != null && owner.ownerId().equals(viewer.getUniqueId())) {
+        UUID ownerId = owner == null ? null : owner.ownerId();
+        if (!PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
             return;
         }
         bot.body().hideFrom(viewer);
