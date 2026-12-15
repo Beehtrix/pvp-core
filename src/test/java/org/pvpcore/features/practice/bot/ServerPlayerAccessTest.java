@@ -61,5 +61,8 @@ class ServerPlayerAccessTest {
         assertTrue(found.remove("LivingEntity#detectEquipmentUpdates"));
         assertEquals(List.of("LivingEntity#detectEquipmentUpdates"),
                 ServerPlayerAccess.missingHandles(found, required));
+        // Controller ruling: the connection flow must be the vanilla server-side SERVERBOUND.
+        assertTrue(required.contains("PacketFlow#SERVERBOUND"));
+        assertFalse(required.contains("PacketFlow#CLIENTBOUND"));
     }
 }

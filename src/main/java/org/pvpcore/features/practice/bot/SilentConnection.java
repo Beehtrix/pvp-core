@@ -35,7 +35,8 @@ public final class SilentConnection {
     /**
      * Creates the connection handle and attaches the inert transport.
      *
-     * @throws IOException when the access is missing or the handle cannot be created
+     * @throws IOException when the access is missing
+     * @throws IllegalStateException when a required NMS handle cannot be resolved or invoked
      */
     public SilentConnection(ServerPlayerAccess access) throws IOException {
         if (access == null) {

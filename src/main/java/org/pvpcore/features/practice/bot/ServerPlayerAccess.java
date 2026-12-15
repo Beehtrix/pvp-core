@@ -186,9 +186,10 @@ public final class ServerPlayerAccess {
                 handles.discardedReasonGetter = getter(removalReason.getField("DISCARDED"));
                 handles.killedReasonGetter = getter(removalReason.getField("KILLED"));
             }),
-            // Needed by SilentConnection: a server-side connection is CLIENTBOUND.
-            new HandleSpec("PacketFlow#CLIENTBOUND", false, handles ->
-                    handles.clientboundFlowGetter = getter(type(PACKET_FLOW).getField("CLIENTBOUND"))),
+            // Needed by SilentConnection: vanilla server-side connections are SERVERBOUND
+            // (the receiving side); getSending() is the opposite, CLIENTBOUND.
+            new HandleSpec("PacketFlow#SERVERBOUND", false, handles ->
+                    handles.serverboundFlowGetter = getter(type(PACKET_FLOW).getField("SERVERBOUND"))),
 
             // ---- optional handles: absence degrades one feature, never the backend ----
             new HandleSpec("ClientboundPlayerInfoUpdatePacket#createPlayerInitializing", true, handles ->
@@ -302,7 +303,7 @@ public final class ServerPlayerAccess {
 
     /** Creates a server-side connection handle; it is never registered with the network listener. */
     public Object newConnection() {
-        Object flow = invoke("PacketFlow#CLIENTBOUND", handles.clientboundFlowGetter);
+        Object flow = invoke("PacketFlow#SERVERBOUND", handles.serverboundFlowGetter);
         return invoke("Connection#ctor", handles.connectionCtor, flow);
     }
 
@@ -686,8 +687,8 @@ public final class ServerPlayerAccess {
         MethodHandle discardedReasonGetter;
         MethodHandle killedReasonGetter;
 
-        // PacketFlow#CLIENTBOUND
-        MethodHandle clientboundFlowGetter;
+        // PacketFlow#SERVERBOUND
+        MethodHandle serverboundFlowGetter;
 
         // ClientboundPlayerInfoUpdatePacket#createPlayerInitializing (optional)
         MethodHandle createPlayerInitializing;
