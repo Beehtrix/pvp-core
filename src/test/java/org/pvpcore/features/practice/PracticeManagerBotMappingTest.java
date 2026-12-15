@@ -1,8 +1,11 @@
 package org.pvpcore.features.practice;
 
+import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 import org.pvpcore.features.practice.bot.MannequinBotBridge;
 import org.pvpcore.features.practice.bot.PracticeBot;
+import org.pvpcore.features.practice.bot.PracticeBotBridge;
+import org.pvpcore.features.practice.model.PracticeSession;
 
 import java.util.UUID;
 
@@ -32,5 +35,22 @@ class PracticeManagerBotMappingTest {
     @Test
     void bridgeAvailableWithoutPacketEventsOrNms() {
         assertTrue(new MannequinBotBridge(null).isAvailable());
+    }
+
+    @Test
+    void bridgeIsInjectedAsTheSeamType() {
+        PracticeManager manager = new PracticeManager(null, null, null);
+        PracticeBotBridge fake = new PracticeBotBridge() {
+            @Override public boolean isAvailable() { return false; }
+            @Override public String unavailableDetail() { return "fake"; }
+            @Override public PracticeBot spawn(PracticeSession session) { return null; }
+            @Override public void remove(PracticeBot bot) { }
+            @Override public void setUsingShield(PracticeBot bot, boolean using) { }
+            @Override public void nudgeActiveItem(PracticeBot bot) { }
+            @Override public void hideBotFrom(PracticeBot bot, Player viewer) { }
+            @Override public void showBotTo(PracticeBot bot, Player viewer) { }
+        };
+        manager.setBridge(fake);
+        assertSame(fake, manager.bridge());
     }
 }

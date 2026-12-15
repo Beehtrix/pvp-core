@@ -5,11 +5,13 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.pvpcore.features.practice.PracticeManager;
+import org.pvpcore.features.practice.PracticeModule;
 import org.pvpcore.features.practice.model.PracticeSession;
 
 import java.util.UUID;
@@ -19,7 +21,7 @@ import java.util.UUID;
  * Server thread only; availability depends only on the Mannequin API being
  * present at the 1.21.11 floor — no PacketEvents or NMS requirement.
  */
-public class MannequinBotBridge {
+public class MannequinBotBridge implements PracticeBotBridge {
 
     /** Vanilla shield max use duration in ticks. */
     public static final int SHIELD_MAX_USE_TICKS = 72000;
@@ -37,10 +39,17 @@ public class MannequinBotBridge {
     }
 
     /** Mannequin API is present at the 1.21.11 floor; no NMS resolution needed. */
+    @Override
     public boolean isAvailable() {
         return true;
     }
 
+    @Override
+    public String unavailableDetail() {
+        return "Mannequin API is available at the 1.21.11 floor";
+    }
+
+    @Override
     public PracticeBot spawn(PracticeSession session) {
         if (manager == null || session == null) {
             return null;
@@ -71,21 +80,18 @@ public class MannequinBotBridge {
             return null;
         }
         PracticeBot bot = new PracticeBot(uuid, mannequin.getEntityId(), mannequin.getUniqueId(),
-                mannequin, anchor);
+                new MannequinBotBody(mannequin, manager.plugin()), anchor);
         bot.setBridge(this);
         bot.setSettings(session.settings());
         bot.setOwnerId(session.ownerId());
         bot.setPlugin(manager.plugin());
+        // Before registerBot: the first damage event must already see the LoginCore exemption.
+        PracticeModule.markPracticeBot(manager.plugin(), mannequin);
         // Registry before setBot: listeners can recognise the bot from the first event.
         manager.registerBot(bot);
         session.setBot(bot);
         try {
-            if (manager.plugin() != null) {
-                Player owner = Bukkit.getPlayer(session.ownerId());
-                if (owner != null && owner.isOnline()) {
-                    owner.showEntity(manager.plugin(), mannequin);
-                }
-            }
+            syncVisibility(bot, session.ownerId());
             if (session.settings() != null) {
                 bot.applyKit(session.settings().kitContents());
             }
@@ -108,14 +114,14 @@ public class MannequinBotBridge {
         return bot;
     }
 
+    @Override
     public void remove(PracticeBot bot) {
         if (bot == null) {
             return;
         }
         try {
-            Mannequin mannequin = bot.mannequin();
-            if (mannequin != null && mannequin.isValid()) {
-                mannequin.remove();
+            if (bot.body() != null) {
+                bot.body().remove();
             }
         } finally {
             if (manager != null) {
@@ -124,33 +130,35 @@ public class MannequinBotBridge {
         }
     }
 
+    @Override
     public void setUsingShield(PracticeBot bot, boolean using) {
-        Mannequin mannequin = bot == null ? null : bot.mannequin();
-        if (mannequin == null || !mannequin.isValid()) {
+        LivingEntity entity = bot == null ? null : bot.entity();
+        if (bot == null || bot.body() == null || entity == null || !entity.isValid()) {
             return;
         }
         if (using) {
-            var equipment = mannequin.getEquipment();
+            var equipment = entity.getEquipment();
             boolean offhandShield = equipment != null
                     && equipment.getItemInOffHand() != null
                     && equipment.getItemInOffHand().getType() == Material.SHIELD;
-            mannequin.startUsingItem(offhandShield ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND);
-            sustainActiveItem(mannequin);
+            bot.body().startUsing(offhandShield ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND);
+            sustainActiveItem(entity);
         } else {
-            mannequin.clearActiveItem();
+            bot.body().stopUsing();
         }
     }
 
     /** Per-tick while raised: keeps used-ticks past the block delay without restarting use. */
+    @Override
     public void nudgeActiveItem(PracticeBot bot) {
-        Mannequin mannequin = bot == null ? null : bot.mannequin();
-        if (mannequin == null || !mannequin.isValid()) {
+        LivingEntity entity = bot == null ? null : bot.entity();
+        if (entity == null || !entity.isValid()) {
             return;
         }
-        var active = mannequin.getActiveItem();
+        var active = entity.getActiveItem();
         if (active != null && active.getType() == Material.SHIELD
-                && mannequin.getActiveItemRemainingTime() <= PracticeBot.SHIELD_BLOCK_DELAY_TICKS) {
-            sustainActiveItem(mannequin);
+                && entity.getActiveItemRemainingTime() <= PracticeBot.SHIELD_BLOCK_DELAY_TICKS) {
+            sustainActiveItem(entity);
         }
     }
 
@@ -159,37 +167,56 @@ public class MannequinBotBridge {
      * (blocking engages) while the use-item stays alive for ~maxUse ticks.
      * Falls back to {@link #SHIELD_MAX_USE_TICKS} when the read is unavailable/tiny.
      */
-    private static void sustainActiveItem(Mannequin mannequin) {
+    private static void sustainActiveItem(LivingEntity entity) {
         int maxUse = SHIELD_MAX_USE_TICKS;
         try {
-            int remaining = mannequin.getActiveItemRemainingTime();
+            int remaining = entity.getActiveItemRemainingTime();
             if (remaining > PracticeBot.SHIELD_BLOCK_DELAY_TICKS) {
                 maxUse = remaining;
             }
         } catch (RuntimeException ignored) {
             // fall back to the vanilla shield duration
         }
-        mannequin.setActiveItemRemainingTime(maxUse - PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
+        entity.setActiveItemRemainingTime(maxUse - PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
     }
 
-    public void setHeadRotation(PracticeBot bot, float yaw) {
-        Mannequin mannequin = bot == null ? null : bot.mannequin();
-        if (mannequin != null && mannequin.isValid()) {
-            mannequin.setRotation(yaw, mannequin.getLocation().getPitch());
+    /** Shows the bot to its owner and hides it from every other online player. */
+    private void syncVisibility(PracticeBot bot, UUID ownerId) {
+        if (bot == null || bot.body() == null) {
+            return;
+        }
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            if (PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
+                bot.body().hideFrom(viewer);
+            } else {
+                bot.body().showTo(viewer);
+            }
         }
     }
 
     /** Hides a bot from a viewer; no-op for nulls and for the bot's owner. */
+    @Override
     public void hideBotFrom(PracticeBot bot, Player viewer) {
         if (bot == null || viewer == null || manager == null || manager.plugin() == null
-                || bot.mannequin() == null || !bot.mannequin().isValid()) {
+                || bot.body() == null || !bot.body().isValid()) {
             return;
         }
         PracticeSession owner = manager.sessionOfBot(bot.uuid());
-        if (owner != null && owner.ownerId().equals(viewer.getUniqueId())) {
+        UUID ownerId = owner == null ? null : owner.ownerId();
+        if (!PracticeBotVisibility.shouldHide(ownerId, viewer.getUniqueId())) {
             return;
         }
-        viewer.hideEntity(manager.plugin(), bot.mannequin());
+        bot.body().hideFrom(viewer);
+    }
+
+    /** Shows a bot to a viewer; no-op for nulls. */
+    @Override
+    public void showBotTo(PracticeBot bot, Player viewer) {
+        if (bot == null || viewer == null || manager == null || manager.plugin() == null
+                || bot.body() == null || !bot.body().isValid()) {
+            return;
+        }
+        bot.body().showTo(viewer);
     }
 
     private static String truncate(String value, int max) {

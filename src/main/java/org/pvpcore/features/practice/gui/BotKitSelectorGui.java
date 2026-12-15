@@ -114,7 +114,7 @@ public final class BotKitSelectorGui extends GuiScreen {
             return;
         }
         session.settings().setKitContents(entry.contents(), entry.label());
-        if (session.bot() != null && session.bot().mannequin() != null) {
+        if (session.bot() != null && session.bot().entity() != null) {
             session.bot().applyKit(session.settings().kitContents());
         }
     }

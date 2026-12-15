@@ -1,14 +1,26 @@
 package org.pvpcore.features.practice;
 
 import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
+import org.bukkit.metadata.FixedMetadataValue;
+import org.bukkit.plugin.Plugin;
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.config.Messages;
+import org.pvpcore.features.practice.bot.BotBackend;
+import org.pvpcore.features.practice.bot.BotBackendSelector;
 import org.pvpcore.features.practice.bot.BotPingPacketListener;
+import org.pvpcore.features.practice.bot.CitizensBotBridge;
+import org.pvpcore.features.practice.bot.CitizensGate;
+import org.pvpcore.features.practice.bot.HurtFlashRelay;
+import org.pvpcore.features.practice.bot.LazyBotBridge;
 import org.pvpcore.features.practice.bot.MannequinBotBridge;
+import org.pvpcore.features.practice.bot.PracticeBotBridge;
+import org.pvpcore.util.VersionSupport;
 import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.world.PocketDimensionManager;
+import org.pvpcore.mechanic.PacketEventsGate;
 import org.pvpcore.module.PvPCoreModule;
 
 import java.io.File;
@@ -17,13 +29,27 @@ import java.util.Set;
 /** Practice bot feature: sessions, void arena, native mannequin bot and its GUIs. */
 public final class PracticeModule implements PvPCoreModule {
 
+    /**
+     * Metadata key LoginCore checks to exempt practice bots from pre-auth
+     * restrictions (its {@code PreAuthRestrictionListener.isPracticeBot}).
+     * Must stay {@code "pvpcore_practice_bot"}.
+     */
+    public static final String BOT_METADATA = "pvpcore_practice_bot";
+
+    /** Marks a bot entity for the LoginCore auth exemption; no-op on nulls. Public: bridges live in the bot subpackage. */
+    public static void markPracticeBot(Plugin plugin, Entity entity) {
+        if (plugin != null && entity != null) {
+            entity.setMetadata(BOT_METADATA, new FixedMetadataValue(plugin, true));
+        }
+    }
+
     private final PvPCorePlugin plugin;
     private PracticeConfig config;
     private PracticeMessages messages;
     private PracticeCommand command;
     private PocketDimensionManager dimension;
     private PracticeManager manager;
-    private MannequinBotBridge bridge;
+    private PracticeBotBridge bridge;
     private PracticeListener listener;
     private org.bukkit.scheduler.BukkitTask botTickTask;
     private Object pingListener;
@@ -64,8 +90,14 @@ public final class PracticeModule implements PvPCoreModule {
                 }
             });
             manager = new PracticeManager(plugin, config, dimension);
-            bridge = new MannequinBotBridge(manager);
+            // Resolve on first use, not here: pvp-core loads at STARTUP while Citizens
+            // enables at POSTWORLD, so an enable-time gate would freeze AUTO on Mannequin.
+            PracticeManager lazyManager = manager;
+            bridge = new LazyBotBridge(() -> createBridge(lazyManager));
             manager.setBridge(bridge);
+            // One tick later PacketEvents (also post-STARTUP) is enabled; the relay
+            // class is only touched inside this gated, linkage-guarded block.
+            plugin.getServer().getScheduler().runTask(plugin, this::wireHurtFlashRelay);
             listener = new PracticeListener(manager, config, dimension);
             plugin.getServer().getPluginManager().registerEvents(listener, plugin);
             botTickTask = plugin.getServer().getScheduler().runTaskTimer(plugin,
@@ -82,6 +114,54 @@ public final class PracticeModule implements PvPCoreModule {
             }
         }
         plugin.getLogger().info("practice: " + (available() ? "enabled" : "disabled in config") + ".");
+    }
+
+    /**
+     * Picks the bot backend behind the Citizens gate: {@link CitizensGate} and
+     * {@link BotBackendSelector} run first (no Citizens types), and only the
+     * CITIZENS branch loads {@link CitizensBotBridge}. One log line names the
+     * chosen backend and the decision reason. Called lazily by {@link LazyBotBridge}
+     * on first use, after every plugin (Citizens included) has enabled.
+     */
+    PracticeBotBridge createBridge(PracticeManager manager) {
+        CitizensGate.Status status = CitizensGate.status();
+        BotBackendSelector.Decision decision = BotBackendSelector.decide(
+                config.defaultBotBackend(), VersionSupport.minecraftVersion(),
+                status.present(), status.enabled());
+        if (decision.backend() == BotBackend.CITIZENS) {
+            try {
+                PracticeBotBridge citizens = new CitizensBotBridge(manager);
+                plugin.getLogger().info("practice: bot backend Citizens (Citizens "
+                        + (status.version() == null ? "unknown" : status.version())
+                        + "; " + decision.reason() + ")");
+                return citizens;
+            } catch (LinkageError | RuntimeException failure) {
+                plugin.getLogger().warning("practice: bot backend Mannequin ("
+                        + decision.reason() + "; Citizens bridge failed: "
+                        + failure.getMessage() + ")");
+                return new MannequinBotBridge(manager);
+            }
+        }
+        plugin.getLogger().info("practice: bot backend Mannequin (" + decision.reason() + ")");
+        return new MannequinBotBridge(manager);
+    }
+
+    /** Wires the hurt-flash relay once, gated on PacketEvents; logs once when disabled. */
+    private void wireHurtFlashRelay() {
+        if (manager == null) {
+            return;
+        }
+        if (!PacketEventsGate.ready()) {
+            plugin.getLogger().warning("practice: hurt-flash relay disabled ("
+                    + PacketEventsGate.unavailableDetail() + ")");
+            return;
+        }
+        try {
+            manager.setHurtFlashSink(HurtFlashRelay.create(manager));
+        } catch (LinkageError | RuntimeException failure) {
+            plugin.getLogger().warning("practice: hurt-flash relay disabled ("
+                    + PacketEventsGate.unavailableDetail() + "; " + failure.getMessage() + ")");
+        }
     }
 
     /**

@@ -5,6 +5,7 @@ import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.pvpcore.features.practice.bot.BotBackend;
 import org.pvpcore.features.practice.model.RegearMode;
 
 import java.io.File;
@@ -39,6 +40,7 @@ public final class PracticeConfig {
     private final double defaultRegearHealthThreshold;
     private final boolean defaultKnockback;
     private final boolean defaultNaturalRegen;
+    private final BotBackend defaultBotBackend;
     private final int maxBotsPerPlayer;
 
     private PracticeConfig(FileConfiguration yaml) {
@@ -70,6 +72,8 @@ public final class PracticeConfig {
                 yaml.getDouble("bot-defaults.regear-health-threshold", 6.0));
         this.defaultKnockback = yaml.getBoolean("bot-defaults.knockback", true);
         this.defaultNaturalRegen = yaml.getBoolean("bot-defaults.natural-regen", true);
+        this.defaultBotBackend = BotBackend.parse(
+                yaml.getString("bot-defaults.bot-backend"), BotBackend.AUTO);
         // shortcut: one bot per player, raise when multi-bot sessions are implemented
         this.maxBotsPerPlayer = 1;
     }
@@ -136,5 +140,6 @@ public final class PracticeConfig {
     public double defaultRegearHealthThreshold() { return defaultRegearHealthThreshold; }
     public boolean defaultKnockback() { return defaultKnockback; }
     public boolean defaultNaturalRegen() { return defaultNaturalRegen; }
+    public BotBackend defaultBotBackend() { return defaultBotBackend; }
     public int maxBotsPerPlayer() { return maxBotsPerPlayer; }
 }
