@@ -27,8 +27,11 @@ local-spawn:
 block-when-combat-tagged: true
 
 bot-defaults:
+  # Bot display name (truncated to 16 chars).
   name: PracticeBot
+  # Simulated owner ping in ms; scales reaction delays such as totem refill.
   ping-ms: 0
+  # Refill popped totems from the reserve / keep the shield raised when possible.
   auto-totem: true
   auto-shield: true
   # Hand assignment: auto keeps the kit's hand, mainhand/offhand force a hand.
@@ -37,10 +40,15 @@ bot-defaults:
   totem-hand: auto
   shield-hand: auto
   double-totem: false
+  # Seconds the shield stays disabled after an axe hit (the GUI cycles 0/5/10).
   shield-cooldown-seconds: 5
+  # on-death | idle-3s | threshold | off; threshold uses regear-health-threshold.
   regear-mode: "on-death"
   regear-health-threshold: 6.0
+  # Sets KNOCKBACK_RESISTANCE when false; the bot body itself always stays movable.
   knockback: true
+  # Plugin regen (1 HP per 80 ticks) when true. Citizens food is always pinned
+  # (food 17, saturation 0) so vanilla natural regen never competes.
   natural-regen: true
   # Bot body: auto picks Citizens when installed and supported, else Mannequin.
   # citizens needs Citizens2 (soft dependency); mannequin always works.

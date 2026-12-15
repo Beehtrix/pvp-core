@@ -3,7 +3,7 @@
 Worktree: `C:\Projects\.worktrees\pvp-core-citizens-bot` (branch `feat/citizens-practice-bot`)
 Code under test: `2e20cee` (HEAD at run time); this report was committed afterwards as `08501a2`, which postdates the verification run
 Server: `C:\Tools\global-test-server-26.3` (Leaf 26.3-39, Java 25, MC 26.3, offline)
-Jars at run time: Citizens 2.0.45-b4282 (SHA-256 `DE04E9C1...3746C8` verified), LoginCore 1.0.0,
+Jars at run time: Citizens 2.0.45-b4282 (API pinned to `citizensapi-2.0.45-20261209.024542-1`; SHA-256 `DE04E9C1...3746C8` verified), LoginCore 1.0.0,
 PacketEvents 2.14.0, BetterModel 3.8.0, WorldGuard 7.0.20, WorldEdit 7.4.6, Multiverse-Core 5.8.2,
 battlegrounds-core, Craftwire 0.11.2, DeveloperMCP 2.0.0, MinecraftMcp 0.1.0, pvp-core (worktree shadowJar).
 Pre-task8 snapshot: `baselines\pre-task8-20261215-092642` (not deleted).
@@ -50,7 +50,7 @@ definitely ran the new code: the `bot backend Citizens (...)` log line exists on
 
 ## Exceptions captured (Task 9, not fixed)
 
-Full stack traces were read from the server exception store (`exceptions {id}`); origins are verbatim.
+Full stack traces were read from the server exception store (`exceptions {id}`); every Listener / method and exception message below is quoted verbatim from that store, with no paraphrase.
 
 | Exception | Plugin | Listener / method | Trigger (from the stack) | Bot damage applied | pvp-core frame |
 |---|---|---|---|---|---|
