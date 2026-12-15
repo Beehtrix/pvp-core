@@ -57,3 +57,29 @@ to this run (58 rotated logs; legacy player files from earlier tasks in `world\p
 NPC files are absent for every UUID used here. Snapshot `pre-task14-20261216-20261216-040921`
 kept; no snapshots deleted. Evidence clips: `.superpowers/sdd/task14-hurt-unblocked.mp4`,
 `.superpowers/sdd/task14-hurt-blocked.mp4` (gitignored `.superpowers/` tree, local only).
+
+## Addendum (post-Task-14 fix): Citizens bot death respawn
+
+Fixed after Row 3: `fix(practice): respawn Citizens bots on player death` (`3d16a90`). Root cause
+correction: `PlayerDeathEvent` does not declare its own `getHandlers`, so it inherits
+`EntityDeathEvent`'s HandlerList and the MONITOR handler did receive it; the miss was the bot
+lookup, because `CitizensBotBody.entityUuid()` returns null once Citizens despawned the NPC.
+Fix: resolve at LOWEST while the dying entity exists, and remember the last live entity UUID on
+the bot as a fallback; drops/exp clearing and the respawn CAS are shared by both death handlers.
+
+Live re-verify (Leaf 26.3-39, Citizens 2.0.45-b4282, worktree jar SHA-256 `38A2CE39...503D0`;
+snapshot `pre-task15-fix-20261216-043808`):
+
+- Citizens bot: lethal hit -> PlayerDeathEvent -> respawned entity 245 -> **249**, breaker
+  `deaths=1`, session still owns the bot, new entity valid.
+- Lethal hit while a totem was in hand: totem saved it (health restored, no death, breaker
+  unchanged) - vanilla behavior unaffected.
+- Second death after the 100-tick breaker window: window reset then `deaths=1`, respawned entity
+  **253**, session alive (the breaker counts inside a window, not lifetime deaths).
+- Mannequin fallback (`bot-backend: mannequin` + `/pvpcore reload`): MANNEQUIN 557 -> lethal ->
+  respawn **558**, `deaths=1`, session alive.
+- Not feasible this run: 5 deaths inside 100 ticks to observe the backoff delay (tool latency and
+  auto-totem refills between kills); the increment path itself is verified above.
+- Cleanup: config restored to `auto` + reload, `bots=0 sessions=0`, Citizens NPC registry 0, no
+  players online, Citizens still present.
+
