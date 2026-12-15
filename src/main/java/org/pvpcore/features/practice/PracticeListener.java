@@ -368,10 +368,10 @@ public final class PracticeListener implements Listener {
     private boolean nearLocalBot(Location center) {
         for (PracticeSession session : manager.sessions()) {
             if (session.gridSlot() >= 0 || session.bot() == null
-                    || session.bot().mannequin() == null) {
+                    || session.bot().entity() == null) {
                 continue;
             }
-            Location bot = session.bot().mannequin().getLocation();
+            Location bot = session.bot().entity().getLocation();
             if (bot.getWorld() == center.getWorld() && bot.distanceSquared(center) <= 64) {
                 return true;
             }

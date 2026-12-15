@@ -6,7 +6,7 @@ import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.EnderCrystal;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.Mannequin;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TNTPrimed;
 import org.bukkit.inventory.EquipmentSlot;
@@ -21,7 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Wrapper around a Paper {@link Mannequin}. Holds the disjoint reserve plus
+ * Wrapper around a {@link PracticeBotBody}. Holds the disjoint reserve plus
  * tracked shield/regen/totem state. Server thread only.
  */
 public final class PracticeBot {
@@ -32,7 +32,7 @@ public final class PracticeBot {
     private final UUID uuid;
     private final int entityId;
     private final UUID entityUuid;
-    private final Mannequin mannequin;
+    private final PracticeBotBody body;
     private final Location spawnAnchor;
     private final AtomicBoolean respawning = new AtomicBoolean();
     private ItemStack[] reserve = new ItemStack[BotInventoryMapping.RESERVE_SLOTS];
@@ -48,12 +48,12 @@ public final class PracticeBot {
     private long shieldRaisedTick;
     private boolean shieldRaised;
 
-    public PracticeBot(UUID uuid, int entityId, UUID entityUuid, Mannequin mannequin,
+    public PracticeBot(UUID uuid, int entityId, UUID entityUuid, PracticeBotBody body,
                        Location spawnAnchor) {
         this.uuid = uuid;
         this.entityId = entityId;
         this.entityUuid = entityUuid;
-        this.mannequin = mannequin;
+        this.body = body;
         this.spawnAnchor = spawnAnchor == null ? null : spawnAnchor.clone();
     }
 
@@ -70,10 +70,13 @@ public final class PracticeBot {
 
     public int entityId() { return entityId; }
 
-    /** The mannequin's own UUID (random per spawn), captured at construction. */
+    /** The body's own UUID (random per spawn), captured at construction. */
     public UUID entityUuid() { return entityUuid; }
 
-    public Mannequin mannequin() { return mannequin; }
+    public PracticeBotBody body() { return body; }
+
+    /** Null-safe: null when there is no body. */
+    public LivingEntity entity() { return body == null ? null : body.entity(); }
 
     public Location spawnAnchor() { return spawnAnchor == null ? null : spawnAnchor.clone(); }
 
@@ -94,22 +97,22 @@ public final class PracticeBot {
         return copy;
     }
 
-    /** Splits a 41-slot kit template into the reserve plus mannequin equipment. */
+    /** Splits a 41-slot kit template into the reserve plus body equipment. */
     public void applyKit(ItemStack[] template41) {
         refillGeneration++;
         reserve = BotInventoryMapping.reserveOf(template41);
-        if (mannequin != null) {
-            BotInventoryMapping.applyToEquipment(mannequin.getEquipment(), template41);
+        if (body != null) {
+            BotInventoryMapping.applyToEquipment(body.equipment(), template41);
         }
     }
 
-    /** No-op: vanilla syncs equipment for a real mannequin. */
+    /** No-op: vanilla syncs equipment for a real body. */
     public void refreshEquipment() {
     }
 
     /** Faces the nearest threat, keeps the shield up and runs the defensive behaviors. */
     public void tick() {
-        if (mannequin == null || !mannequin.isValid()) {
+        if (body == null || !body.isValid()) {
             return;
         }
         faceNearestThreat();
@@ -127,7 +130,7 @@ public final class PracticeBot {
     }
 
     private void faceNearestThreat() {
-        Location botLocation = mannequin.getLocation();
+        Location botLocation = body.location();
         Player owner = ownerId == null ? null : Bukkit.getPlayer(ownerId);
         List<Location> explosives = new ArrayList<>();
         for (Entity entity : botLocation.getWorld().getNearbyEntities(botLocation, 6, 6, 6)) {
@@ -137,29 +140,28 @@ public final class PracticeBot {
         }
         Location threat = BotFacing.nearestThreat(botLocation,
                 owner == null ? null : owner.getLocation(), explosives, 6.0);
-        if (threat != null) {
-            double dx = threat.getX() - botLocation.getX();
-            double dz = threat.getZ() - botLocation.getZ();
-            float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-            mannequin.setRotation(yaw, 0f);
-            if (bridge != null) {
-                bridge.setHeadRotation(this, yaw);
-            }
+        face(threat);
+    }
+
+    /** Faces a location through the body; extracted from {@link #faceNearestThreat()} for seam tests. */
+    void face(Location threat) {
+        if (threat != null && body != null) {
+            body.lookAt(threat);
         }
     }
 
     private void applyRegen() {
         long now = Bukkit.getCurrentTick();
-        double maxHealth = mannequin.getMaxHealth();
-        if (BotDecisions.regenDue(settings.isNaturalRegen(), mannequin.getHealth(),
+        double maxHealth = body.maxHealth();
+        if (BotDecisions.regenDue(settings.isNaturalRegen(), body.health(),
                 maxHealth, now, nextRegenTick)) {
-            mannequin.setHealth(Math.min(maxHealth, mannequin.getHealth() + 1));
+            body.setHealth(Math.min(maxHealth, body.health() + 1));
             nextRegenTick = now + BotDecisions.REGEN_PERIOD_TICKS;
         }
     }
 
     private void applyKnockback() {
-        var attribute = mannequin.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
+        var attribute = body.attribute(Attribute.KNOCKBACK_RESISTANCE);
         if (attribute != null) {
             attribute.setBaseValue(settings.isKnockbackEnabled() ? 0.0 : 1.0);
         }
@@ -170,7 +172,7 @@ public final class PracticeBot {
         if (now - lastRegearMs < 1000) {
             return;
         }
-        if (BotDecisions.shouldRegear(settings.getRegearMode(), mannequin.getHealth(),
+        if (BotDecisions.shouldRegear(settings.getRegearMode(), body.health(),
                 settings.getRegearHealthThreshold(), now - lastDamageMs)) {
             applyKit(settings.kitContents());
             lastRegearMs = now;
@@ -200,10 +202,10 @@ public final class PracticeBot {
      * consumed the popped totem from equipment, so this is the single decrement.
      */
     private boolean refillTotem(EquipmentSlot hand, long capturedGeneration) {
-        if (mannequin == null || !mannequin.isValid() || hand == null) {
+        if (body == null || !body.isValid() || hand == null) {
             return false;
         }
-        var equipment = mannequin.getEquipment();
+        var equipment = body.equipment();
         if (equipment == null) {
             return false;
         }
@@ -272,10 +274,10 @@ public final class PracticeBot {
     }
 
     private boolean hasShield() {
-        if (mannequin == null || mannequin.getEquipment() == null) {
+        if (body == null || body.equipment() == null) {
             return false;
         }
-        var equipment = mannequin.getEquipment();
+        var equipment = body.equipment();
         ItemStack offhand = equipment.getItemInOffHand();
         ItemStack mainhand = equipment.getItemInMainHand();
         return (offhand != null && offhand.getType() == Material.SHIELD)

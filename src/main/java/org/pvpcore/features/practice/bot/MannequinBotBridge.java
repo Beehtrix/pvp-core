@@ -5,6 +5,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.CreatureSpawnEvent;
@@ -71,7 +72,7 @@ public class MannequinBotBridge {
             return null;
         }
         PracticeBot bot = new PracticeBot(uuid, mannequin.getEntityId(), mannequin.getUniqueId(),
-                mannequin, anchor);
+                new MannequinBotBody(mannequin, manager.plugin()), anchor);
         bot.setBridge(this);
         bot.setSettings(session.settings());
         bot.setOwnerId(session.ownerId());
@@ -113,9 +114,8 @@ public class MannequinBotBridge {
             return;
         }
         try {
-            Mannequin mannequin = bot.mannequin();
-            if (mannequin != null && mannequin.isValid()) {
-                mannequin.remove();
+            if (bot.body() != null) {
+                bot.body().remove();
             }
         } finally {
             if (manager != null) {
@@ -125,32 +125,32 @@ public class MannequinBotBridge {
     }
 
     public void setUsingShield(PracticeBot bot, boolean using) {
-        Mannequin mannequin = bot == null ? null : bot.mannequin();
-        if (mannequin == null || !mannequin.isValid()) {
+        LivingEntity entity = bot == null ? null : bot.entity();
+        if (bot == null || bot.body() == null || entity == null || !entity.isValid()) {
             return;
         }
         if (using) {
-            var equipment = mannequin.getEquipment();
+            var equipment = entity.getEquipment();
             boolean offhandShield = equipment != null
                     && equipment.getItemInOffHand() != null
                     && equipment.getItemInOffHand().getType() == Material.SHIELD;
-            mannequin.startUsingItem(offhandShield ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND);
-            sustainActiveItem(mannequin);
+            bot.body().startUsing(offhandShield ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND);
+            sustainActiveItem(entity);
         } else {
-            mannequin.clearActiveItem();
+            bot.body().stopUsing();
         }
     }
 
     /** Per-tick while raised: keeps used-ticks past the block delay without restarting use. */
     public void nudgeActiveItem(PracticeBot bot) {
-        Mannequin mannequin = bot == null ? null : bot.mannequin();
-        if (mannequin == null || !mannequin.isValid()) {
+        LivingEntity entity = bot == null ? null : bot.entity();
+        if (entity == null || !entity.isValid()) {
             return;
         }
-        var active = mannequin.getActiveItem();
+        var active = entity.getActiveItem();
         if (active != null && active.getType() == Material.SHIELD
-                && mannequin.getActiveItemRemainingTime() <= PracticeBot.SHIELD_BLOCK_DELAY_TICKS) {
-            sustainActiveItem(mannequin);
+                && entity.getActiveItemRemainingTime() <= PracticeBot.SHIELD_BLOCK_DELAY_TICKS) {
+            sustainActiveItem(entity);
         }
     }
 
@@ -159,37 +159,36 @@ public class MannequinBotBridge {
      * (blocking engages) while the use-item stays alive for ~maxUse ticks.
      * Falls back to {@link #SHIELD_MAX_USE_TICKS} when the read is unavailable/tiny.
      */
-    private static void sustainActiveItem(Mannequin mannequin) {
+    private static void sustainActiveItem(LivingEntity entity) {
         int maxUse = SHIELD_MAX_USE_TICKS;
         try {
-            int remaining = mannequin.getActiveItemRemainingTime();
+            int remaining = entity.getActiveItemRemainingTime();
             if (remaining > PracticeBot.SHIELD_BLOCK_DELAY_TICKS) {
                 maxUse = remaining;
             }
         } catch (RuntimeException ignored) {
             // fall back to the vanilla shield duration
         }
-        mannequin.setActiveItemRemainingTime(maxUse - PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
+        entity.setActiveItemRemainingTime(maxUse - PracticeBot.SHIELD_BLOCK_DELAY_TICKS);
     }
 
     public void setHeadRotation(PracticeBot bot, float yaw) {
-        Mannequin mannequin = bot == null ? null : bot.mannequin();
-        if (mannequin != null && mannequin.isValid()) {
-            mannequin.setRotation(yaw, mannequin.getLocation().getPitch());
+        if (bot != null && bot.body() != null && bot.body().isValid()) {
+            bot.body().setHeadYaw(yaw);
         }
     }
 
     /** Hides a bot from a viewer; no-op for nulls and for the bot's owner. */
     public void hideBotFrom(PracticeBot bot, Player viewer) {
         if (bot == null || viewer == null || manager == null || manager.plugin() == null
-                || bot.mannequin() == null || !bot.mannequin().isValid()) {
+                || bot.body() == null || !bot.body().isValid()) {
             return;
         }
         PracticeSession owner = manager.sessionOfBot(bot.uuid());
         if (owner != null && owner.ownerId().equals(viewer.getUniqueId())) {
             return;
         }
-        viewer.hideEntity(manager.plugin(), bot.mannequin());
+        bot.body().hideFrom(viewer);
     }
 
     private static String truncate(String value, int max) {
