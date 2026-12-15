@@ -15,6 +15,8 @@ import org.pvpcore.util.VersionSupport;
  * server compatibility. Eligibility is decided from the server version in
  * {@link BotBackendSelector#decide}; an old Citizens build that still enables
  * is contained by the linkage-safe spawn fallback in {@code CitizensBotBridge}.
+ * The {@link #MINECRAFT_MIN}..{@link #MINECRAFT_MAX} range is intersected with
+ * {@link VersionSupport}'s supported range in the selector.
  */
 public final class CitizensGate {
 
