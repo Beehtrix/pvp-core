@@ -36,6 +36,9 @@ bot-defaults:
   regear-health-threshold: 6.0
   knockback: true
   natural-regen: true
+  # Bot body: auto picks Citizens when installed and supported, else Mannequin.
+  # citizens needs Citizens2 (soft dependency); mannequin always works.
+  bot-backend: auto
 
 limits:
   # This iteration supports exactly one bot per player; higher values are clamped to 1.
