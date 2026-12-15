@@ -163,6 +163,9 @@ public final class PracticeListener implements Listener {
                 || cause == org.bukkit.event.entity.EntityDamageEvent.DamageCause.VOID) {
             return true;
         }
+        if (bot.isSpawnImmune(Bukkit.getCurrentTick())) {
+            return false;
+        }
         java.util.UUID attributedPlayerId = null;
         if (damager instanceof Player player) {
             attributedPlayerId = player.getUniqueId();

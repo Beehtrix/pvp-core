@@ -4,6 +4,7 @@ import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.pvpcore.features.practice.bot.PracticeBot;
+import org.pvpcore.features.practice.bot.RespawnBreaker;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -20,6 +21,7 @@ public final class PracticeSession {
     private final int maxJournaledBlocks;
     private int gridSlot = -1;
     private Location arenaCenter;
+    private final RespawnBreaker respawnBreaker = new RespawnBreaker();
     private volatile PracticeBot bot;
     private boolean journalFullWarned;
 
@@ -46,6 +48,8 @@ public final class PracticeSession {
 
     public Location arenaCenter() { return arenaCenter == null ? null : arenaCenter.clone(); }
     public void setArenaCenter(Location arenaCenter) { this.arenaCenter = arenaCenter == null ? null : arenaCenter.clone(); }
+
+    public RespawnBreaker respawnBreaker() { return respawnBreaker; }
 
     public PracticeBot bot() { return bot; }
     public void setBot(PracticeBot bot) { this.bot = bot; }

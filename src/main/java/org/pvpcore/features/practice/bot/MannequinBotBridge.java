@@ -1,6 +1,7 @@
 package org.pvpcore.features.practice.bot;
 
 import io.papermc.paper.datacomponent.item.ResolvableProfile;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -79,6 +80,7 @@ public class MannequinBotBridge implements PracticeBotBridge {
             return null;
         }
         PracticeBot bot = new PracticeBot(uuid, new MannequinBotBody(mannequin, manager.plugin()), anchor);
+        bot.markSpawned(Bukkit.getCurrentTick());
         bot.setBridge(this);
         bot.setSettings(session.settings());
         bot.setOwnerId(session.ownerId());

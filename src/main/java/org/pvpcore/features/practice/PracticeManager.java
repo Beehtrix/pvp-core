@@ -372,19 +372,19 @@ public final class PracticeManager {
             return;
         }
         PracticeSession target = session;
+        long delay = session.respawnBreaker().recordDeath(Bukkit.getCurrentTick());
         bridge.remove(old);
         target.setBot(null);
-        Bukkit.getScheduler().runTask(plugin, () -> {
-            if (sessions.get(target.ownerId()) != target) {
-                return;
-            }
-            PracticeBot fresh = bridge.spawn(target);
-            if (fresh != null) {
-                fresh.finishRespawn();
-            } else {
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            try {
+                if (sessions.get(target.ownerId()) != target) {
+                    return;
+                }
+                bridge.spawn(target);
+            } finally {
                 old.finishRespawn();
             }
-        });
+        }, delay);
     }
 
     public Collection<PracticeBot> bots() {

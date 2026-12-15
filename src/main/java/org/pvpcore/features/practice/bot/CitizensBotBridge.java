@@ -3,6 +3,7 @@ package org.pvpcore.features.practice.bot;
 import net.citizensnpcs.api.CitizensAPI;
 import net.citizensnpcs.api.event.SpawnReason;
 import net.citizensnpcs.api.npc.NPC;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Entity;
@@ -83,6 +84,7 @@ public final class CitizensBotBridge implements PracticeBotBridge {
                 return null;
             }
             bot = new PracticeBot(uuid, new CitizensBotBody(npc, manager.plugin()), anchor);
+            bot.markSpawned(Bukkit.getCurrentTick());
             bot.setBridge(this);
             bot.setSettings(session.settings());
             bot.setOwnerId(session.ownerId());

@@ -83,4 +83,9 @@ class PracticeManagerBotMappingTest {
         manager.setBridge(fake);
         assertSame(fake, manager.bridge());
     }
+
+    @Test void respawnBotUnknownIdIsNoop() {
+        PracticeManager manager = new PracticeManager(null, null, null);
+        manager.respawnBot(UUID.randomUUID()); // must not throw
+    }
 }

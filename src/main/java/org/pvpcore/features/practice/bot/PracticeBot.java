@@ -29,6 +29,9 @@ public final class PracticeBot {
     /** Vanilla block-delay ticks before a raised shield blocks. */
     public static final int SHIELD_BLOCK_DELAY_TICKS = 5;
 
+    /** Spawn-immunity window: 2x the 10-tick kinetic contact period. */
+    public static final int SPAWN_IMMUNITY_TICKS = 20;
+
     private final UUID uuid;
     private final PracticeBotBody body;
     private final Location spawnAnchor;
@@ -44,6 +47,7 @@ public final class PracticeBot {
     private long lastRegearMs;
     private long refillGeneration;
     private long shieldRaisedTick;
+    private long spawnedAtTick = -1;
     private long lastHurtFlashTick = -HurtFlash.HURT_WINDOW_TICKS;
     private boolean shieldRaised;
 
@@ -281,6 +285,15 @@ public final class PracticeBot {
 
     public long shieldDisabledUntilTick() {
         return shieldDisabledUntilTick;
+    }
+
+    public void markSpawned(long tick) {
+        spawnedAtTick = tick;
+    }
+
+    /** Strictly before {@code spawnedAtTick + SPAWN_IMMUNITY_TICKS}; unmarked bots are never immune. */
+    public boolean isSpawnImmune(long nowTick) {
+        return spawnedAtTick >= 0 && nowTick - spawnedAtTick < SPAWN_IMMUNITY_TICKS;
     }
 
     /** Atomic guard: a same-tick burst of lethal damage can never spawn duplicates. */
