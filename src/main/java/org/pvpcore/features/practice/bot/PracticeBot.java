@@ -46,6 +46,7 @@ public final class PracticeBot {
     private long lastRegearMs;
     private long refillGeneration;
     private long shieldRaisedTick;
+    private long lastHurtFlashTick = -HurtFlash.HURT_WINDOW_TICKS;
     private boolean shieldRaised;
 
     public PracticeBot(UUID uuid, int entityId, UUID entityUuid, PracticeBotBody body,
@@ -178,6 +179,10 @@ public final class PracticeBot {
             lastRegearMs = now;
         }
     }
+
+    public long lastHurtFlashTick() { return lastHurtFlashTick; }
+
+    public void markHurtFlash(long tick) { lastHurtFlashTick = tick; }
 
     /** Records damage for the IDLE_3S regear timer. */
     public void onDamaged() {

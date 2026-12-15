@@ -13,12 +13,14 @@ import org.pvpcore.features.practice.bot.BotBackendSelector;
 import org.pvpcore.features.practice.bot.BotPingPacketListener;
 import org.pvpcore.features.practice.bot.CitizensBotBridge;
 import org.pvpcore.features.practice.bot.CitizensGate;
+import org.pvpcore.features.practice.bot.HurtFlashRelay;
 import org.pvpcore.features.practice.bot.LazyBotBridge;
 import org.pvpcore.features.practice.bot.MannequinBotBridge;
 import org.pvpcore.features.practice.bot.PracticeBotBridge;
 import org.pvpcore.util.VersionSupport;
 import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.world.PocketDimensionManager;
+import org.pvpcore.mechanic.PacketEventsGate;
 import org.pvpcore.module.PvPCoreModule;
 
 import java.io.File;
@@ -93,6 +95,9 @@ public final class PracticeModule implements PvPCoreModule {
             PracticeManager lazyManager = manager;
             bridge = new LazyBotBridge(() -> createBridge(lazyManager));
             manager.setBridge(bridge);
+            // One tick later PacketEvents (also post-STARTUP) is enabled; the relay
+            // class is only touched inside this gated, linkage-guarded block.
+            plugin.getServer().getScheduler().runTask(plugin, this::wireHurtFlashRelay);
             listener = new PracticeListener(manager, config, dimension);
             plugin.getServer().getPluginManager().registerEvents(listener, plugin);
             botTickTask = plugin.getServer().getScheduler().runTaskTimer(plugin,
@@ -139,6 +144,24 @@ public final class PracticeModule implements PvPCoreModule {
         }
         plugin.getLogger().info("practice: bot backend Mannequin (" + decision.reason() + ")");
         return new MannequinBotBridge(manager);
+    }
+
+    /** Wires the hurt-flash relay once, gated on PacketEvents; logs once when disabled. */
+    private void wireHurtFlashRelay() {
+        if (manager == null) {
+            return;
+        }
+        if (!PacketEventsGate.ready()) {
+            plugin.getLogger().warning("practice: hurt-flash relay disabled ("
+                    + PacketEventsGate.unavailableDetail() + ")");
+            return;
+        }
+        try {
+            manager.setHurtFlashSink(HurtFlashRelay.create(manager));
+        } catch (LinkageError | RuntimeException failure) {
+            plugin.getLogger().warning("practice: hurt-flash relay disabled ("
+                    + PacketEventsGate.unavailableDetail() + "; " + failure.getMessage() + ")");
+        }
     }
 
     /**

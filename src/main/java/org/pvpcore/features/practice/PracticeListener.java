@@ -39,6 +39,7 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.pvpcore.features.practice.bot.BotDecisions;
+import org.pvpcore.features.practice.bot.HurtFlash;
 import org.pvpcore.features.practice.bot.PracticeBot;
 import org.pvpcore.features.practice.bot.PracticeDamageAuth;
 import org.pvpcore.features.practice.config.PracticeConfig;
@@ -51,6 +52,7 @@ public final class PracticeListener implements Listener {
     private final PracticeManager manager;
     private final PracticeConfig config;
     private final PocketDimensionManager dimension;
+    private boolean hurtFlashFailureLogged;
 
     public PracticeListener(PracticeManager manager, PracticeConfig config,
                             PocketDimensionManager dimension) {
@@ -112,6 +114,35 @@ public final class PracticeListener implements Listener {
         if (event.getEntity() instanceof LivingEntity victim
                 && !handleBotDamage(victim, null, event.getCause(), damageLocation(event))) {
             event.setCancelled(true);
+        }
+    }
+
+    /** Relays the hurt animation the Citizens NPC drops to the bot's owner (MONITOR, read-only). */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBotHurtFlash(org.bukkit.event.entity.EntityDamageEvent event) {
+        try {
+            PracticeBot bot = manager.botByEntityUuid(event.getEntity().getUniqueId());
+            if (bot == null
+                    || !HurtFlash.shouldFlash(event.isCancelled(), event.getFinalDamage())) {
+                return;
+            }
+            long now = Bukkit.getCurrentTick();
+            if (!HurtFlash.withinWindow(now, bot.lastHurtFlashTick())) {
+                return;
+            }
+            bot.markHurtFlash(now);
+            Location source = damageLocation(event);
+            Location botLocation = bot.entity() == null ? null : bot.entity().getLocation();
+            float yaw = source == null ? 0f : HurtFlash.yawFrom(botLocation, source);
+            manager.flashHurt(bot, yaw);
+        } catch (Throwable failure) {
+            if (!hurtFlashFailureLogged) {
+                hurtFlashFailureLogged = true;
+                if (manager.plugin() != null) {
+                    manager.plugin().getLogger().warning(
+                            "practice: hurt-flash relay failed: " + failure);
+                }
+            }
         }
     }
 
