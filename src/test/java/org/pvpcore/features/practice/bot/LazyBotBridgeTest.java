@@ -22,6 +22,8 @@ class LazyBotBridgeTest {
         final AtomicInteger nudges = new AtomicInteger();
         final AtomicInteger hides = new AtomicInteger();
         final AtomicInteger shows = new AtomicInteger();
+        final AtomicInteger corpseDelays = new AtomicInteger();
+        long corpseDelay = 15;
 
         @Override public boolean isAvailable() { available.incrementAndGet(); return true; }
         @Override public String unavailableDetail() { detail.incrementAndGet(); return "fake"; }
@@ -31,6 +33,7 @@ class LazyBotBridgeTest {
         @Override public void nudgeActiveItem(PracticeBot bot) { nudges.incrementAndGet(); }
         @Override public void hideBotFrom(PracticeBot bot, Player viewer) { hides.incrementAndGet(); }
         @Override public void showBotTo(PracticeBot bot, Player viewer) { shows.incrementAndGet(); }
+        @Override public long corpseDelayTicks(PracticeBot bot) { corpseDelays.incrementAndGet(); return corpseDelay; }
     }
 
     @Test
@@ -99,6 +102,7 @@ class LazyBotBridgeTest {
         lazy.nudgeActiveItem(null);
         lazy.hideBotFrom(null, null);
         lazy.showBotTo(null, null);
+        lazy.corpseDelayTicks(null);
         assertEquals(1, fake.available.get());
         assertEquals(1, fake.detail.get());
         assertEquals(1, fake.spawns.get());
@@ -107,5 +111,31 @@ class LazyBotBridgeTest {
         assertEquals(1, fake.nudges.get());
         assertEquals(1, fake.hides.get());
         assertEquals(1, fake.shows.get());
+        assertEquals(1, fake.corpseDelays.get());
+    }
+
+    @Test
+    void corpseDelayAndShutdownDoNotResolveAnUnusedBackend() {
+        AtomicInteger resolutions = new AtomicInteger();
+        CountingBridge fake = new CountingBridge();
+        LazyBotBridge lazy = new LazyBotBridge(() -> {
+            resolutions.incrementAndGet();
+            return fake;
+        });
+
+        assertEquals(0, lazy.corpseDelayTicks(null), "unresolved backend keeps the interface default");
+        lazy.shutdown();
+        assertEquals(0, resolutions.get());
+        assertEquals(0, fake.corpseDelays.get());
+    }
+
+    @Test
+    void corpseDelayForwardsOnceResolved() {
+        CountingBridge fake = new CountingBridge();
+        LazyBotBridge lazy = new LazyBotBridge(() -> fake);
+        lazy.delegate();
+
+        assertEquals(fake.corpseDelay, lazy.corpseDelayTicks(null));
+        assertEquals(1, fake.corpseDelays.get());
     }
 }

@@ -37,7 +37,16 @@ public final class LazyBotBridge implements PracticeBotBridge {
     @Override public void nudgeActiveItem(PracticeBot bot) { delegate().nudgeActiveItem(bot); }
     @Override public void hideBotFrom(PracticeBot bot, Player viewer) { delegate().hideBotFrom(bot, viewer); }
     @Override public void showBotTo(PracticeBot bot, Player viewer) { delegate().showBotTo(bot, viewer); }
-    @Override public long corpseDelayTicks(PracticeBot bot) { return delegate().corpseDelayTicks(bot); }
+
+    /** Forwards only when resolved: never instantiate a backend from a diagnostic/disable path. */
+    @Override
+    public long corpseDelayTicks(PracticeBot bot) {
+        PracticeBotBridge local;
+        synchronized (this) {
+            local = delegate;
+        }
+        return local == null ? PracticeBotBridge.super.corpseDelayTicks(bot) : local.corpseDelayTicks(bot);
+    }
 
     /**
      * Forwards teardown only when the backend was already resolved; disable must

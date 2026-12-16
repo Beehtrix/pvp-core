@@ -2,6 +2,7 @@ package org.pvpcore.features.practice.bot;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -102,10 +103,13 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
             access.markClientLoaded(listener.handle());
             access.applySkinFlags(serverPlayer);
 
-            // 9-10. Bukkit entity first, marked for LoginCore, then positioned.
+            // 9-10. Bukkit entity first, marked for LoginCore, pinned to SURVIVAL, then positioned.
             Object craftServer = Bukkit.getServer();
             Player craftPlayer = (Player) access.newCraftPlayer(craftServer, serverPlayer);
             PracticeModule.markPracticeBot(plugin, craftPlayer);
+            // Before addFreshEntity/register: a creative-default server would make the bot
+            // invulnerable, so the damageable game mode is pinned before any damage window.
+            pinSurvival(craftPlayer, plugin);
             access.setPosition(serverPlayer,
                     anchor.getX(), anchor.getY(), anchor.getZ(), anchor.getYaw(), anchor.getPitch());
 
@@ -207,6 +211,27 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
         } catch (RuntimeException | LinkageError ignored) {
             return null;
         }
+    }
+
+    /**
+     * Pins the bot to SURVIVAL so it stays damageable on creative-default
+     * servers (creative players are invulnerable). Logs, but does not fail the
+     * spawn, when the game mode does not stick.
+     *
+     * @return true when the player reports SURVIVAL afterwards
+     */
+    static boolean pinSurvival(Player player, Plugin plugin) {
+        if (player == null) {
+            return false;
+        }
+        player.setGameMode(GameMode.SURVIVAL);
+        if (player.getGameMode() == GameMode.SURVIVAL) {
+            return true;
+        }
+        if (plugin != null) {
+            plugin.getLogger().warning("practice: could not pin the bot to SURVIVAL; it may be invulnerable");
+        }
+        return false;
     }
 
     /** Runs from the body's removal path; the body then closes the transport and releases the ticket. */
