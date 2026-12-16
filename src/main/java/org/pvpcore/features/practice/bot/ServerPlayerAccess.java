@@ -142,6 +142,10 @@ public final class ServerPlayerAccess {
             }),
             new HandleSpec("ServerPlayer#doTick", false, handles ->
                     handles.doTick = method(type(SERVER_PLAYER).getMethod("doTick"))),
+            // Canonical Bukkit wrapper: cached on the handle by Paper; a manually
+            // constructed CraftPlayer is a second instance whose health never syncs.
+            new HandleSpec("Entity#getBukkitEntity", false, handles ->
+                    handles.bukkitEntityGetter = method(type(ENTITY).getMethod("getBukkitEntity"))),
             // Required by controller ruling (2026-12-16), not optional: present on 26.3/26.4, and
             // if a future version drops it, failing the backend closed beats silently losing
             // equipment and shield-active detection. Do not flip this row to optional.
@@ -166,10 +170,8 @@ public final class ServerPlayerAccess {
                 handles.updateUsingItem = method(living.getDeclaredMethod("updateUsingItem", itemStack));
                 handles.stopUsingItem = method(living.getMethod("stopUsingItem"));
             }),
-            new HandleSpec("CraftPlayer#ctor", false, handles -> {
+            new HandleSpec("CraftPlayer#getHandle", false, handles -> {
                 Class<?> craftPlayer = type(CRAFT_PLAYER);
-                handles.craftPlayerCtor = constructor(craftPlayer.getConstructor(
-                        type(CRAFT_SERVER), type(SERVER_PLAYER)));
                 handles.craftPlayerGetHandle = method(craftPlayer.getMethod("getHandle"));
             }),
             // Needed by the bridge: the anchor world's ServerLevel handle.
@@ -367,14 +369,14 @@ public final class ServerPlayerAccess {
         invoke("Connection#send", handles.listenerSend, listener, packet);
     }
 
+    /** The canonical Bukkit wrapper for a ServerPlayer (Paper caches it on the handle). */
+    public Object bukkitEntity(Object serverPlayer) {
+        return invoke("Entity#getBukkitEntity", handles.bukkitEntityGetter, serverPlayer);
+    }
+
     /** The vanilla player handle behind a CraftPlayer. */
     public Object serverPlayerHandle(Object craftPlayer) {
         return invoke("CraftPlayer#getHandle", handles.craftPlayerGetHandle, craftPlayer);
-    }
-
-    /** Wraps a ServerPlayer handle as a CraftPlayer; the Bukkit entity exists before it is added. */
-    public Object newCraftPlayer(Object craftServer, Object serverPlayer) {
-        return invoke("CraftPlayer#ctor", handles.craftPlayerCtor, craftServer, serverPlayer);
     }
 
     /** The ServerLevel handle behind a Bukkit world. */
@@ -704,6 +706,9 @@ public final class ServerPlayerAccess {
         // ServerPlayer#doTick
         MethodHandle doTick;
 
+        // Entity#getBukkitEntity
+        MethodHandle bukkitEntityGetter;
+
         // LivingEntity#detectEquipmentUpdates
         MethodHandle detectEquipmentUpdates;
 
@@ -717,7 +722,6 @@ public final class ServerPlayerAccess {
         MethodHandle stopUsingItem;
 
         // CraftPlayer#ctor
-        MethodHandle craftPlayerCtor;
         MethodHandle craftPlayerGetHandle;
 
         // CraftWorld#handleGetter

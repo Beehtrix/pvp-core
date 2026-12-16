@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ServerPlayerAccessTest {
@@ -64,5 +65,12 @@ class ServerPlayerAccessTest {
         // Controller ruling: the connection flow must be the vanilla server-side SERVERBOUND.
         assertTrue(required.contains("PacketFlow#SERVERBOUND"));
         assertFalse(required.contains("PacketFlow#CLIENTBOUND"));
+    }
+
+    @Test
+    void canonicalWrapperIsTheOnlyWrapperSurface() {
+        assertTrue(ServerPlayerAccess.requiredHandleNames().contains("Entity#getBukkitEntity"));
+        assertThrows(NoSuchMethodException.class,
+                () -> ServerPlayerAccess.class.getMethod("newCraftPlayer", Object.class, Object.class));
     }
 }

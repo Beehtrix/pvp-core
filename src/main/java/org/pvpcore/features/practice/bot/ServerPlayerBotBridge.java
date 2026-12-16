@@ -112,9 +112,12 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
             access.markClientLoaded(listener.handle());
             access.applySkinFlags(serverPlayer);
 
-            // 9-10. Bukkit entity first, marked for LoginCore, pinned to SURVIVAL, then positioned.
+            // 9-10. Canonical Bukkit entity first, marked for LoginCore, pinned to SURVIVAL,
+            // then positioned. getBukkitEntity() caches Paper's single wrapper on the handle
+            // before the entity enters the level; a second wrapper would never receive
+            // Paper's health syncs (and events carry the canonical one).
             Object craftServer = Bukkit.getServer();
-            Player craftPlayer = (Player) access.newCraftPlayer(craftServer, serverPlayer);
+            Player craftPlayer = (Player) access.bukkitEntity(serverPlayer);
             PracticeModule.markPracticeBot(plugin, craftPlayer);
             // Before addFreshEntity/register: a creative-default server would make the bot
             // invulnerable, so the damageable game mode is pinned before any damage window.
