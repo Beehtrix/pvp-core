@@ -81,10 +81,11 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
         PracticeBot bot = null;
         try {
             // 4. Chunk pin: force-loaded, then a plugin ticket for the body's lifetime.
+            // The flag is set before the call so a throw after the ticket landed still rolls it back.
             chunk = anchor.getChunk();
             chunk.load(true);
-            chunk.addPluginChunkTicket(plugin);
             ticketPinned = true;
+            chunk.addPluginChunkTicket(plugin);
 
             // 5-6. Identity, client info and the ServerPlayer itself.
             serverLevel = access.serverLevelHandle(world);
@@ -109,8 +110,10 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
                     anchor.getX(), anchor.getY(), anchor.getZ(), anchor.getYaw(), anchor.getPitch());
 
             // 11-12. Enter the level behind the view-distance guard, then leave the player paths.
-            access.addFreshEntityGuarded(serverLevel, serverPlayer);
+            // The flag is set before the call: if the add inserts the entity and then throws,
+            // the rollback must still attempt the entity removal.
             entityAdded = true;
+            access.addFreshEntityGuarded(serverLevel, serverPlayer);
             access.removeFromLevelPlayerLists(serverPlayer);
             assertNotInServerPlayerList(craftServer, serverPlayer);
 
@@ -138,39 +141,58 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
                 bot.applyKit(session.settings().kitContents());
             }
             return bot;
-        } catch (Exception | LinkageError failure) {
-            if (registered) {
-                manager.unregisterBot(bot);
+        } catch (Throwable failure) {
+            rollbackSpawn(session, bot, registered, ticketPinned, chunk, plugin, entityAdded,
+                    serverLevel, serverPlayer, connection);
+            if (failure instanceof Error error && !(failure instanceof LinkageError)) {
+                throw error;    // rolled back first, then preserved: never swallowed
             }
-            if (ticketPinned) {
-                try {
-                    chunk.removePluginChunkTicket(plugin);
-                } catch (RuntimeException ignored) {
-                    // best-effort rollback
-                }
-            }
-            if (entityAdded) {
-                try {
-                    access.removePlayerImmediately(serverLevel, serverPlayer,
-                            access.discardedRemovalReason());
-                } catch (RuntimeException ignored) {
-                    // best-effort rollback
-                }
-                try {
-                    access.removeEntityFromChunkSource(serverLevel, serverPlayer);
-                } catch (RuntimeException ignored) {
-                    // best-effort rollback
-                }
-            }
-            if (connection != null) {
-                connection.closeSilently();
-            }
-            session.setBot(null);
             boolean linkage = failure instanceof LinkageError;
             warn(session.ownerId(), "bot spawn wiring failed: " + failure
                     + (linkage ? "; falling back to Mannequin for this spawn" : ""));
             return linkage ? spawnMannequinFallback(session) : null;
         }
+    }
+
+    /** Best-effort spawn rollback in the pinned order; each step is guarded so it never masks the original failure. */
+    private void rollbackSpawn(PracticeSession session, PracticeBot bot, boolean registered,
+            boolean ticketPinned, Chunk chunk, Plugin plugin, boolean entityAdded,
+            Object serverLevel, Object serverPlayer, SilentConnection connection) {
+        if (registered) {
+            try {
+                manager.unregisterBot(bot);
+            } catch (RuntimeException ignored) {
+                // best-effort rollback
+            }
+        }
+        if (ticketPinned) {
+            try {
+                chunk.removePluginChunkTicket(plugin);
+            } catch (RuntimeException ignored) {
+                // best-effort rollback
+            }
+        }
+        if (entityAdded) {
+            // The add may have thrown before or after insertion, so both removals are
+            // attempted. ServerLevel.removePlayerImmediately is safe on a never-added
+            // entity (null level callback); the chunk-source removal can throw in
+            // DistanceManager for an untracked player, hence the guard here only.
+            try {
+                access.removePlayerImmediately(serverLevel, serverPlayer,
+                        access.discardedRemovalReason());
+            } catch (RuntimeException ignored) {
+                // best-effort rollback
+            }
+            try {
+                access.removeEntityFromChunkSource(serverLevel, serverPlayer);
+            } catch (RuntimeException ignored) {
+                // best-effort rollback
+            }
+        }
+        if (connection != null) {
+            connection.closeSilently();
+        }
+        session.setBot(null);
     }
 
     /**
