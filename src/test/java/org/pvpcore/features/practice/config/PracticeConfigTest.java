@@ -49,8 +49,12 @@ class PracticeConfigTest {
     void botBackendDefaultsToAutoAndParsesValues() {
         assertEquals(BotBackend.AUTO,
                 PracticeConfig.from(new YamlConfiguration()).defaultBotBackend());
-        assertEquals(BotBackend.CITIZENS,
+        assertEquals(BotBackend.SERVERPLAYER,
+                PracticeConfig.from(yamlWith("bot-defaults.bot-backend", "serverplayer")).defaultBotBackend());
+        assertEquals(BotBackend.SERVERPLAYER,
                 PracticeConfig.from(yamlWith("bot-defaults.bot-backend", "citizens")).defaultBotBackend());
+        assertEquals(BotBackend.MANNEQUIN,
+                PracticeConfig.from(yamlWith("bot-defaults.bot-backend", "mannequin")).defaultBotBackend());
         assertEquals(BotBackend.AUTO,
                 PracticeConfig.from(yamlWith("bot-defaults.bot-backend", "nonsense")).defaultBotBackend());
     }

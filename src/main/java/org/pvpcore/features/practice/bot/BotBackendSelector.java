@@ -1,8 +1,10 @@
 package org.pvpcore.features.practice.bot;
 
-import org.pvpcore.util.VersionSupport;
-
-/** Pure backend decision; runs before any Citizens bridge class is loaded. */
+/**
+ * Pure backend decision; runs before any NMS-backed bridge class is loaded.
+ * The gate has already decided eligibility (version range + handle table);
+ * this only turns the request and that eligibility into a backend.
+ */
 public final class BotBackendSelector {
 
     public record Decision(BotBackend backend, String reason) { }
@@ -11,20 +13,16 @@ public final class BotBackendSelector {
     }
 
     public static Decision decide(BotBackend requested, String serverVersion,
-                                  boolean citizensPresent, boolean citizensEnabled) {
+                                  boolean playerBackendEligible, String unavailableDetail) {
         if (requested == BotBackend.MANNEQUIN) {
             return new Decision(BotBackend.MANNEQUIN, "Mannequin requested");
         }
-        if (!citizensPresent) {
-            return new Decision(BotBackend.MANNEQUIN, "Citizens is not installed");
+        if (!playerBackendEligible) {
+            String detail = unavailableDetail == null || unavailableDetail.isBlank()
+                    ? "ServerPlayer backend unavailable on " + serverVersion
+                    : unavailableDetail;
+            return new Decision(BotBackend.MANNEQUIN, detail);
         }
-        if (!citizensEnabled) {
-            return new Decision(BotBackend.MANNEQUIN, "Citizens is installed but disabled");
-        }
-        if (!CitizensGate.supportsServer(serverVersion) || !VersionSupport.isSupported(serverVersion)) {
-            return new Decision(BotBackend.MANNEQUIN,
-                    "Citizens/server " + serverVersion + " outside supported range");
-        }
-        return new Decision(BotBackend.CITIZENS, "Citizens is installed and supported");
+        return new Decision(BotBackend.SERVERPLAYER, "ServerPlayer backend is available");
     }
 }
