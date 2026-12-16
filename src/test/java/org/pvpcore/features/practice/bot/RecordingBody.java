@@ -29,7 +29,10 @@ public final class RecordingBody implements PracticeBotBody {
     public int activeItemUsedTicks;
     public EquipmentSlot lastUsed;
     public int regenPins;
+    public int tickBodyCalls;
     public boolean entityDespawned;
+    public boolean dying;
+    public boolean throwOnTickBody;
 
     public RecordingBody(LivingEntity entity) {
         this.current = entity;
@@ -46,7 +49,7 @@ public final class RecordingBody implements PracticeBotBody {
     @Override public int entityId() { return current.getEntityId(); }
     @Override public UUID entityUuid() { return entityDespawned ? null : current.getUniqueId(); }
     @Override public Location location() { return current.getLocation(); }
-    @Override public boolean isValid() { return current.isValid(); }
+    @Override public boolean isValid() { return !dying && current.isValid(); }
     @Override public EntityEquipment equipment() { return current.getEquipment(); }
     @Override public double health() { return current.getHealth(); }
     @Override public void setHealth(double health) { current.setHealth(health); }
@@ -86,5 +89,11 @@ public final class RecordingBody implements PracticeBotBody {
 
     @Override public void hideFrom(Player viewer) { hidden.add(viewer.getUniqueId()); }
     @Override public void showTo(Player viewer) { shown.add(viewer.getUniqueId()); }
+    @Override public void tickBody() {
+        tickBodyCalls++;
+        if (throwOnTickBody) {
+            throw new IllegalStateException("simulated tick failure");
+        }
+    }
     @Override public void remove() { }
 }

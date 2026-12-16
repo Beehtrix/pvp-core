@@ -8,43 +8,35 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BotBackendSelectorTest {
 
     @Test
-    void autoSelectsCitizensWhenInstalledEnabledAndSupported() {
-        assertEquals(BotBackend.CITIZENS,
-                BotBackendSelector.decide(BotBackend.AUTO, "26.3", true, true).backend());
-        assertEquals(BotBackend.CITIZENS,
-                BotBackendSelector.decide(BotBackend.AUTO, "26.4", true, true).backend());
-        assertEquals(BotBackend.CITIZENS,
-                BotBackendSelector.decide(BotBackend.CITIZENS, "26.3", true, true).backend());
+    void autoSelectsServerPlayerWhenEligible() {
+        assertEquals(BotBackend.SERVERPLAYER,
+                BotBackendSelector.decide(BotBackend.AUTO, "26.3", true, "ok").backend());
+        assertEquals(BotBackend.SERVERPLAYER,
+                BotBackendSelector.decide(BotBackend.AUTO, "26.4", true, "ok").backend());
+        assertEquals(BotBackend.SERVERPLAYER,
+                BotBackendSelector.decide(BotBackend.SERVERPLAYER, "26.3", true, "ok").backend());
     }
 
     @Test
     void autoFallsBackOffSupportedRange() {
-        assertEquals(BotBackend.MANNEQUIN,
-                BotBackendSelector.decide(BotBackend.AUTO, "1.21.11", true, true).backend());
-        assertEquals(BotBackend.MANNEQUIN,
-                BotBackendSelector.decide(BotBackend.AUTO, "26.2", true, true).backend());
+        for (String version : new String[] {"1.21.11", "26.2", "26.5"}) {
+            assertEquals(BotBackend.MANNEQUIN,
+                    BotBackendSelector.decide(BotBackend.AUTO, version, false,
+                            "ServerPlayer backend unavailable on " + version).backend());
+        }
     }
 
     @Test
-    void absentCitizensFallsBackWithReason() {
-        var absent = BotBackendSelector.decide(BotBackend.CITIZENS, "26.3", false, false);
-        assertEquals(BotBackend.MANNEQUIN, absent.backend());
-        assertTrue(absent.reason().contains("not installed"));
+    void explicitServerPlayerIneligibleFallsBackWithTheGateReason() {
+        var decision = BotBackendSelector.decide(BotBackend.SERVERPLAYER, "26.3", false,
+                "ServerPlayer backend unavailable on 26.3: missing handle 'ServerPlayer#ctor'");
+        assertEquals(BotBackend.MANNEQUIN, decision.backend());
+        assertTrue(decision.reason().contains("missing handle 'ServerPlayer#ctor'"));
     }
 
     @Test
     void mannequinRequestedAlwaysWins() {
         assertEquals(BotBackend.MANNEQUIN,
-                BotBackendSelector.decide(BotBackend.MANNEQUIN, "26.3", true, true).backend());
-    }
-
-    @Test
-    void citizensRangeIsIntersectedWithThePvpCoreRange() {
-        assertEquals(BotBackend.CITIZENS,
-                BotBackendSelector.decide(BotBackend.AUTO, "26.4", true, true).backend());
-        assertEquals(BotBackend.MANNEQUIN,
-                BotBackendSelector.decide(BotBackend.AUTO, "26.5", true, true).backend());
-        assertEquals(BotBackend.MANNEQUIN,
-                BotBackendSelector.decide(BotBackend.AUTO, "1.21.11", true, true).backend());
+                BotBackendSelector.decide(BotBackend.MANNEQUIN, "26.3", true, "ok").backend());
     }
 }

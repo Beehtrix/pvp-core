@@ -311,10 +311,19 @@ public final class PracticeManager {
         bots.put(bot.uuid(), bot);
     }
 
-    /** One pass over every live bot; scheduled once per tick by the module. */
+    /** One pass over every live bot; scheduled once per tick by the module. A failing bot is isolated. */
     public void tickBots() {
         for (PracticeBot bot : List.copyOf(bots.values())) {
-            bot.tick();
+            try {
+                bot.tick();
+            } catch (Throwable failure) {
+                if (bot.recordTickFailure() && plugin != null) {
+                    plugin.getLogger().log(java.util.logging.Level.WARNING,
+                            "practice: bot " + bot.uuid()
+                                    + " failed to tick; further failures for this bot are only counted",
+                            failure);
+                }
+            }
         }
     }
 
@@ -330,8 +339,8 @@ public final class PracticeManager {
 
     /**
      * Bot whose entity UUID matches; derived at lookup time so respawn leaves no
-     * stale mapping. Falls back to the bot's last live UUID: Citizens despawns the
-     * NPC on death before the death event is handled.
+     * stale mapping. Falls back to the bot's last live UUID: a body may already
+     * be despawned when the death event is handled.
      */
     public PracticeBot botByEntityUuid(UUID entityUuid) {
         if (entityUuid == null) {
@@ -376,7 +385,12 @@ public final class PracticeManager {
             return;
         }
         PracticeSession target = session;
-        long delay = session.respawnBreaker().recordDeath(Bukkit.getCurrentTick());
+        long delay = Math.max(session.respawnBreaker().recordDeath(Bukkit.getCurrentTick()),
+                bridge.corpseDelayTicks(old));
+        // Enqueue order matters on a same-tick due: this death handler runs now, so
+        // bridge.remove(old) enqueues the corpse teardown before the spawn task below,
+        // with delay >= corpseDelayTicks. The scheduler's FIFO order therefore removes
+        // the corpse before the fresh bot with the same deterministic UUID spawns.
         bridge.remove(old);
         target.setBot(null);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
