@@ -44,7 +44,7 @@ class LazyBotBridgeTest {
             resolutions.incrementAndGet();
             return fake;
         });
-        // Nothing resolves at construction: the gate runs at first use, after Citizens enables.
+        // Nothing resolves at construction: the gate runs at first use.
         assertEquals(0, resolutions.get());
         assertSame(fake, lazy.delegate());
         assertSame(fake, lazy.delegate());
@@ -71,7 +71,7 @@ class LazyBotBridgeTest {
         CountingBridge fake = new CountingBridge();
         LazyBotBridge lazy = new LazyBotBridge(() -> {
             if (resolutions.incrementAndGet() == 1) {
-                throw new NoSuchMethodError("old Citizens build");
+                throw new NoSuchMethodError("old bridge build");
             }
             return fake;
         });

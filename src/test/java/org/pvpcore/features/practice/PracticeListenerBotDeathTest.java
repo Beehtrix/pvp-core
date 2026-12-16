@@ -33,9 +33,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Death-path regression: a Citizens PLAYER NPC dies as a player
- * (PlayerDeathEvent), and its body may already be despawned when the death is
- * handled, so the bot lookup must not depend only on the live entity UUID.
+ * Death-path regression: a bot body dies as a player (PlayerDeathEvent), and
+ * it may already be despawned when the death is handled, so the bot lookup
+ * must not depend only on the live entity UUID.
  */
 class PracticeListenerBotDeathTest {
 
@@ -129,7 +129,7 @@ class PracticeListenerBotDeathTest {
         Player botEntity = (Player) bot.entity();
         // The damage handler resolves the bot while the entity is still alive...
         assertSame(bot, manager.botByEntityUuid(botEntity.getUniqueId()));
-        // ...then Citizens despawns the NPC before the death event is handled.
+        // ...then the body despawns before the death event is handled.
         ((RecordingBody) bot.body()).entityDespawned = true;
 
         PlayerDeathEvent event = playerDeath(botEntity);

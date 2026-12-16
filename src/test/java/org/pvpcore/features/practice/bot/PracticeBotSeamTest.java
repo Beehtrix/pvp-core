@@ -192,7 +192,7 @@ class PracticeBotSeamTest {
         assertEquals(player.getEntityId(), bot.entityId());
         assertEquals(player.getUniqueId(), bot.entityUuid());
         Player replacement = server.addPlayer();
-        body.rebind(replacement);                       // simulates a Citizens entity recreation
+        body.rebind(replacement);                       // simulates an entity recreation
         assertEquals(replacement.getEntityId(), bot.entityId());
         assertEquals(replacement.getUniqueId(), bot.entityUuid());
     }

@@ -390,8 +390,7 @@ public final class PracticeBot {
      * raise belief is gone (blocking is read from the body), so there is
      * nothing to reset; the next tick re-raises through the bridge. The stun
      * cooldown is time-based on the bot, not the entity, so it is kept.
-     * Package-private: called by the Citizens rebinder while that backend
-     * exists, and by the seam tests.
+     * Package-private: called by the seam tests.
      */
     void onBodyRecreated() {
     }

@@ -165,7 +165,7 @@ public final class PracticeListener implements Listener {
         }
     }
 
-    /** Relays the hurt animation the Citizens NPC drops to the bot's owner (MONITOR, read-only). */
+    /** Relays the hurt animation the bot's silent connection drops to the bot's owner (MONITOR, read-only). */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBotHurtFlash(org.bukkit.event.entity.EntityDamageEvent event) {
         try {
