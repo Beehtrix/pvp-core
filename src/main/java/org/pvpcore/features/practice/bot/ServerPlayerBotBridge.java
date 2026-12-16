@@ -31,7 +31,7 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
     private final PracticeManager manager;
     private final ServerPlayerAccess access;
     // Corpse window: a dead bot is unregistered at once, its entity removed after the delay.
-    private final Map<UUID, Runnable> pendingCorpseRemovals = new ConcurrentHashMap<>();
+    private final CorpseRegistry corpses = new CorpseRegistry();
 
     public ServerPlayerBotBridge(PracticeManager manager, ServerPlayerAccess access) {
         this.manager = manager;
@@ -75,6 +75,11 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
         World world = anchor.getWorld();
         UUID uuid = PracticeBot.uuidFor(session.ownerId(), session.gridSlot());
         String name = PracticeBot.displayName(manager.config() == null ? null : manager.config().botName());
+        if (corpses.isPending(uuid)) {
+            // The summon caller turns null into its "unavailable/bot spawn failed" message.
+            warn(session.ownerId(), "summon refused: the previous bot corpse is still inside its death window");
+            return null;
+        }
 
         Chunk chunk = null;
         boolean ticketPinned = false;
@@ -283,22 +288,16 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
      * flush it if the module disables inside the window.
      */
     private void scheduleCorpseRemoval(PracticeBot bot, ServerPlayerBotBody body) {
-        UUID botId = bot.uuid();
-        if (pendingCorpseRemovals.containsKey(botId)) {
+        CorpseTeardown removal = new CorpseTeardown(bot.uuid(), bot, body);
+        if (!corpses.add(bot.uuid(), removal)) {
+            // A teardown for this deterministic UUID is already pending and its
+            // schedule already unregistered the bot. A second live bot with the
+            // same UUID cannot exist: spawn refuses while the corpse is pending.
             return;
         }
         if (manager != null) {
             manager.unregisterBot(bot);
         }
-        Runnable removal = () -> {
-            pendingCorpseRemovals.remove(botId);
-            try {
-                body.remove();
-            } catch (RuntimeException failure) {
-                warn(bot.ownerId(), "bot corpse removal failed: " + failure);
-            }
-        };
-        pendingCorpseRemovals.put(botId, removal);
         Plugin plugin = manager == null ? null : manager.plugin();
         if (plugin == null) {
             removal.run();
@@ -310,14 +309,67 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
     /** Flushes any corpse still inside its death window; called on module disable before sessions end. */
     @Override
     public void shutdown() {
-        for (Runnable pending : List.copyOf(pendingCorpseRemovals.values())) {
+        for (Runnable pending : corpses.drainAll()) {
             try {
                 pending.run();
             } catch (RuntimeException failure) {
                 warn(null, "pending bot corpse removal failed during shutdown: " + failure);
             }
         }
-        pendingCorpseRemovals.clear();
+    }
+
+    /** One scheduled corpse teardown; completes itself value-scoped so a stale task cannot evict a newer entry. */
+    private final class CorpseTeardown implements Runnable {
+        private final UUID botId;
+        private final PracticeBot bot;
+        private final ServerPlayerBotBody body;
+
+        private CorpseTeardown(UUID botId, PracticeBot bot, ServerPlayerBotBody body) {
+            this.botId = botId;
+            this.bot = bot;
+            this.body = body;
+        }
+
+        @Override
+        public void run() {
+            corpses.complete(botId, this);
+            try {
+                body.remove();
+            } catch (RuntimeException failure) {
+                warn(bot.ownerId(), "bot corpse removal failed: " + failure);
+            }
+        }
+    }
+
+    /**
+     * Tracks scheduled corpse teardowns by the deterministic bot UUID: a spawn
+     * is refused while one is pending, and only the exact registered task can
+     * complete an entry.
+     */
+    static final class CorpseRegistry {
+        private final Map<UUID, Runnable> pending = new ConcurrentHashMap<>();
+
+        boolean isPending(UUID botId) {
+            return botId != null && pending.containsKey(botId);
+        }
+
+        /** Registers a teardown; false when one is already pending (first wins). */
+        boolean add(UUID botId, Runnable removal) {
+            return botId != null && removal != null && pending.putIfAbsent(botId, removal) == null;
+        }
+
+        /** Value-scoped completion: a stale task can never evict a newer entry. */
+        void complete(UUID botId, Runnable removal) {
+            if (botId != null && removal != null) {
+                pending.remove(botId, removal);
+            }
+        }
+
+        List<Runnable> drainAll() {
+            List<Runnable> all = List.copyOf(pending.values());
+            pending.clear();
+            return all;
+        }
     }
 
     @Override

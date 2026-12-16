@@ -387,6 +387,10 @@ public final class PracticeManager {
         PracticeSession target = session;
         long delay = Math.max(session.respawnBreaker().recordDeath(Bukkit.getCurrentTick()),
                 bridge.corpseDelayTicks(old));
+        // Enqueue order matters on a same-tick due: this death handler runs now, so
+        // bridge.remove(old) enqueues the corpse teardown before the spawn task below,
+        // with delay >= corpseDelayTicks. The scheduler's FIFO order therefore removes
+        // the corpse before the fresh bot with the same deterministic UUID spawns.
         bridge.remove(old);
         target.setBot(null);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
