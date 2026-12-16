@@ -721,7 +721,7 @@ public final class ServerPlayerAccess {
         MethodHandle updateUsingItem;
         MethodHandle stopUsingItem;
 
-        // CraftPlayer#ctor
+        // CraftPlayer#getHandle
         MethodHandle craftPlayerGetHandle;
 
         // CraftWorld#handleGetter

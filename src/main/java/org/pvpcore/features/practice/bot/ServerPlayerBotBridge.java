@@ -117,7 +117,9 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
             // before the entity enters the level; a second wrapper would never receive
             // Paper's health syncs (and events carry the canonical one).
             Object craftServer = Bukkit.getServer();
-            Player craftPlayer = (Player) access.bukkitEntity(serverPlayer);
+            if (!(access.bukkitEntity(serverPlayer) instanceof Player craftPlayer)) {
+                throw new IllegalStateException("canonical Bukkit wrapper is null or not a Player");
+            }
             PracticeModule.markPracticeBot(plugin, craftPlayer);
             // Before addFreshEntity/register: a creative-default server would make the bot
             // invulnerable, so the damageable game mode is pinned before any damage window.
