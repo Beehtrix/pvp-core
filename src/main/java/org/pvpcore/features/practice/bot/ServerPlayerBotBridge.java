@@ -89,6 +89,7 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
         Object serverPlayer = null;
         SilentConnection connection = null;
         PracticeBot bot = null;
+        boolean playerInfoSent = false;
         try {
             // 4. Chunk pin: force-loaded, then a plugin ticket for the body's lifetime.
             // The flag is set before the call so a throw after the ticket landed still rolls it back.
@@ -127,6 +128,12 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
             access.setPosition(serverPlayer,
                     anchor.getX(), anchor.getY(), anchor.getZ(), anchor.getYaw(), anchor.getPitch());
 
+            // Player info BEFORE addFreshEntity: a real client drops a Player
+            // AddEntity that arrives before usable info (Task-16 live: info-after
+            // left the bot absent client-side; info-before renders it).
+            playerInfoSent = true;
+            sendPlayerInfoAdd(session, serverPlayer);
+
             // 11-12. Enter the level behind the view-distance guard, then leave the player paths.
             // The flag is set before the call: if the add inserts the entity and then throws,
             // the rollback must still attempt the entity removal.
@@ -154,14 +161,16 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
             registered = true;
             session.setBot(bot);
 
-            // 14-15. Owner-only player info, visibility, then the kit.
-            sendPlayerInfoAdd(session, serverPlayer);
+            // 14-15. Visibility, then the kit. (Player info was sent before the add.)
             PracticeBotVisibility.sync(bot);
             if (session.settings() != null) {
                 bot.applyKit(session.settings().kitContents());
             }
             return bot;
         } catch (Throwable failure) {
+            if (playerInfoSent) {
+                removePlayerInfoFor(session.ownerId(), uuid);
+            }
             rollbackSpawn(session, bot, registered, ticketPinned, chunk, plugin, entityAdded,
                     serverLevel, serverPlayer, connection);
             if (failure instanceof Error error && !(failure instanceof LinkageError)) {
@@ -434,14 +443,18 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
     }
 
     private void removePlayerInfo(PracticeBot bot) {
-        Player owner = bot.ownerId() == null ? null : Bukkit.getPlayer(bot.ownerId());
+        removePlayerInfoFor(bot.ownerId(), bot.uuid());
+    }
+
+    private void removePlayerInfoFor(UUID ownerId, UUID botUuid) {
+        Player owner = ownerId == null ? null : Bukkit.getPlayer(ownerId);
         if (owner == null || !access.hasPlayerInfoHandles()) {
             return;
         }
         try {
-            access.sendToPlayer(owner, access.newPlayerInfoRemovePacket(bot.uuid()));
+            access.sendToPlayer(owner, access.newPlayerInfoRemovePacket(botUuid));
         } catch (RuntimeException failure) {
-            warn(bot.ownerId(), "player-info remove failed: " + failure);
+            warn(ownerId, "player-info remove failed: " + failure);
         }
     }
 
