@@ -44,6 +44,7 @@ class PracticeListenerBotDeathTest {
     private PracticeManager manager;
     private final List<PracticeBot> removed = new ArrayList<>();
     private final List<PracticeSession> spawned = new ArrayList<>();
+    private long corpseDelay;
 
     @BeforeEach
     void setUp() {
@@ -60,6 +61,7 @@ class PracticeListenerBotDeathTest {
             @Override public void nudgeActiveItem(PracticeBot bot) { }
             @Override public void hideBotFrom(PracticeBot bot, Player viewer) { }
             @Override public void showBotTo(PracticeBot bot, Player viewer) { }
+            @Override public long corpseDelayTicks(PracticeBot bot) { return corpseDelay; }
         });
         server.getPluginManager().registerEvents(
                 new PracticeListener(manager, config, null), plugin);
@@ -137,6 +139,37 @@ class PracticeListenerBotDeathTest {
         assertEquals(List.of(bot), removed);
         assertEquals(List.of(session), spawned);
         assertNull(session.bot());
+    }
+
+    @Test
+    void botDeathSuppressesTheDeathMessage() {
+        PracticeSession session = sessionWithBot(server.addPlayer());
+        Player botEntity = (Player) session.bot().entity();
+        PlayerDeathEvent botDeath = playerDeath(botEntity);
+        server.getPluginManager().callEvent(botDeath);
+        assertNull(botDeath.getDeathMessage());
+
+        Player player = server.addPlayer();
+        PlayerDeathEvent playerDeath = playerDeath(player);
+        server.getPluginManager().callEvent(playerDeath);
+        assertEquals("slain", playerDeath.getDeathMessage());
+    }
+
+    @Test
+    void respawnWaitsForCorpseDelayWhenBackendReportsOne() {
+        corpseDelay = 15;
+        PracticeSession session = sessionWithBot(server.addPlayer());
+        PracticeBot bot = session.bot();
+        Player botEntity = (Player) bot.entity();
+
+        server.getPluginManager().callEvent(playerDeath(botEntity));
+        server.getScheduler().performTicks(1);
+
+        assertEquals(List.of(bot), removed);
+        assertEquals(List.of(), spawned);
+
+        server.getScheduler().performTicks(14);
+        assertEquals(List.of(session), spawned);
     }
 
     @Test

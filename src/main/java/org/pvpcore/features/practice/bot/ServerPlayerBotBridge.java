@@ -13,7 +13,9 @@ import org.pvpcore.features.practice.PracticeModule;
 import org.pvpcore.features.practice.model.PracticeSession;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Bridge for the internal ServerPlayer bot. It owns the spawn sequence, the
@@ -28,6 +30,8 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
 
     private final PracticeManager manager;
     private final ServerPlayerAccess access;
+    // Corpse window: a dead bot is unregistered at once, its entity removed after the delay.
+    private final Map<UUID, Runnable> pendingCorpseRemovals = new ConcurrentHashMap<>();
 
     public ServerPlayerBotBridge(PracticeManager manager, ServerPlayerAccess access) {
         this.manager = manager;
@@ -128,7 +132,9 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
                     new ServerPlayerBotBody(craftPlayer, connection, listener, access, plugin, chunk);
             bot = new PracticeBot(uuid, body, anchor);
             final PracticeBot createdBot = bot;
-            body.setRemovalAction(() -> removeEntity(createdBot, levelHandle, playerHandle));
+            final ServerPlayerBotBody createdBody = body;
+            body.setRemovalAction(() -> removeEntity(createdBot, levelHandle, playerHandle,
+                    createdBody.isDying()));
             bot.markSpawned(Bukkit.getCurrentTick());
             bot.setBridge(this);
             bot.setSettings(session.settings());
@@ -235,9 +241,10 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
     }
 
     /** Runs from the body's removal path; the body then closes the transport and releases the ticket. */
-    private void removeEntity(PracticeBot bot, Object serverLevel, Object serverPlayer) {
+    private void removeEntity(PracticeBot bot, Object serverLevel, Object serverPlayer, boolean killed) {
         try {
-            access.removePlayerImmediately(serverLevel, serverPlayer, access.discardedRemovalReason());
+            access.removePlayerImmediately(serverLevel, serverPlayer,
+                    killed ? access.killedRemovalReason() : access.discardedRemovalReason());
         } catch (RuntimeException failure) {
             warn(bot.ownerId(), "bot entity removal failed: " + failure);
         }
@@ -254,6 +261,10 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
         if (bot == null) {
             return;
         }
+        if (bot.body() instanceof ServerPlayerBotBody body && body.isDying()) {
+            scheduleCorpseRemoval(bot, body);
+            return;
+        }
         try {
             if (bot.body() != null) {
                 bot.body().remove();
@@ -263,6 +274,50 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
                 manager.unregisterBot(bot);
             }
         }
+    }
+
+    /**
+     * Death path: the bot stops being live immediately (unregistered, no more
+     * ticks), while the corpse entity stays for the death animation and is then
+     * torn down. The pending task is registered so {@link #shutdown()} can
+     * flush it if the module disables inside the window.
+     */
+    private void scheduleCorpseRemoval(PracticeBot bot, ServerPlayerBotBody body) {
+        UUID botId = bot.uuid();
+        if (pendingCorpseRemovals.containsKey(botId)) {
+            return;
+        }
+        if (manager != null) {
+            manager.unregisterBot(bot);
+        }
+        Runnable removal = () -> {
+            pendingCorpseRemovals.remove(botId);
+            try {
+                body.remove();
+            } catch (RuntimeException failure) {
+                warn(bot.ownerId(), "bot corpse removal failed: " + failure);
+            }
+        };
+        pendingCorpseRemovals.put(botId, removal);
+        Plugin plugin = manager == null ? null : manager.plugin();
+        if (plugin == null) {
+            removal.run();
+            return;
+        }
+        Bukkit.getScheduler().runTaskLater(plugin, removal, Math.max(1L, corpseDelayTicks(bot)));
+    }
+
+    /** Flushes any corpse still inside its death window; called on module disable before sessions end. */
+    @Override
+    public void shutdown() {
+        for (Runnable pending : List.copyOf(pendingCorpseRemovals.values())) {
+            try {
+                pending.run();
+            } catch (RuntimeException failure) {
+                warn(null, "pending bot corpse removal failed during shutdown: " + failure);
+            }
+        }
+        pendingCorpseRemovals.clear();
     }
 
     @Override
@@ -299,7 +354,7 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
         PracticeBotVisibility.showBotTo(bot, viewer);
     }
 
-    /** The death animation window before the corpse entity is removed (Task 7 schedules it). */
+    /** The death animation window before the corpse entity is removed. */
     @Override
     public long corpseDelayTicks(PracticeBot bot) {
         return 15;

@@ -400,6 +400,11 @@ public final class ServerPlayerAccess {
         return invoke("RemovalReason#DISCARDED/#KILLED", handles.discardedReasonGetter);
     }
 
+    /** The vanilla removal reason for a killed entity (the corpse path). */
+    public Object killedRemovalReason() {
+        return invoke("RemovalReason#DISCARDED/#KILLED", handles.killedReasonGetter);
+    }
+
     public void markClientLoaded(Object listener) {
         invoke("markClientLoaded:waitingForRespawn", handles.waitingForRespawnSetter, listener, false);
         invoke("markClientLoaded:timeoutTimer", handles.clientLoadedTimeoutSetter, listener, 0);
