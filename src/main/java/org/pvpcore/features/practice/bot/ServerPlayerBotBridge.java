@@ -274,6 +274,12 @@ public final class ServerPlayerBotBridge implements PracticeBotBridge {
         PracticeBotVisibility.showBotTo(bot, viewer);
     }
 
+    /** The death animation window before the corpse entity is removed (Task 7 schedules it). */
+    @Override
+    public long corpseDelayTicks(PracticeBot bot) {
+        return 15;
+    }
+
     private void sendPlayerInfoAdd(PracticeSession session, Object serverPlayer) {
         Player owner = session.ownerId() == null ? null : Bukkit.getPlayer(session.ownerId());
         if (owner == null) {

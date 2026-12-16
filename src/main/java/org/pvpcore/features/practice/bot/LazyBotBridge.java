@@ -7,10 +7,10 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * Defers the backend decision to first use, so Citizens (enabled in POSTWORLD,
- * after this STARTUP plugin) is already up when the gate runs. The first
- * resolution is cached for the module's lifetime: an existing bot is never
- * switched to another bridge ({@code /pvpcore reload} re-creates the module).
+ * Defers the backend decision to first use, so the NMS resolver and the one
+ * backend log line belong to the first actual bot. The first resolution is
+ * cached for the module's lifetime: an existing bot is never switched to
+ * another bridge ({@code /pvpcore reload} re-creates the module).
  */
 public final class LazyBotBridge implements PracticeBotBridge {
 
@@ -37,4 +37,20 @@ public final class LazyBotBridge implements PracticeBotBridge {
     @Override public void nudgeActiveItem(PracticeBot bot) { delegate().nudgeActiveItem(bot); }
     @Override public void hideBotFrom(PracticeBot bot, Player viewer) { delegate().hideBotFrom(bot, viewer); }
     @Override public void showBotTo(PracticeBot bot, Player viewer) { delegate().showBotTo(bot, viewer); }
+    @Override public long corpseDelayTicks(PracticeBot bot) { return delegate().corpseDelayTicks(bot); }
+
+    /**
+     * Forwards teardown only when the backend was already resolved; disable must
+     * never instantiate a bridge just to shut it down.
+     */
+    @Override
+    public void shutdown() {
+        PracticeBotBridge local;
+        synchronized (this) {
+            local = delegate;
+        }
+        if (local != null) {
+            local.shutdown();
+        }
+    }
 }

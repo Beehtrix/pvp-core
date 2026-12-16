@@ -9,7 +9,7 @@ import org.pvpcore.features.practice.PracticeManager;
 import org.pvpcore.features.practice.model.PracticeSession;
 
 /**
- * PacketEvents hurt-animation relay: the Citizens NPC's own connection drops
+ * PacketEvents hurt-animation relay: the bot's own silent connection drops
  * the vanilla hurt packet, so re-send it to the bot's owner only. Only loaded
  * after {@code PacketEventsGate.ready()} (see PracticeModule wiring).
  */

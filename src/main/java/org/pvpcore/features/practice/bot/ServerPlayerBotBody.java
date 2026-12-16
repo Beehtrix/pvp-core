@@ -190,7 +190,7 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
         return isActive() && PracticeBotBody.super.hasActiveShield();
     }
 
-    /** Advances the real player one tick, then refreshes equipment/active item. */
+    /** Advances the real player one tick and keeps vanilla regen pinned. */
     @Override
     public void tickBody() {
         if (!isValid()) {
@@ -198,7 +198,10 @@ public final class ServerPlayerBotBody implements PracticeBotBody {
         }
         Object handle = serverPlayerHandle();
         access.doTick(handle);
-        access.refreshEquipmentAndActiveItem(handle);
+        // The full ServerPlayer living tick already runs equipment detection and
+        // active-item advancement. Calling refreshEquipmentAndActiveItem here as well
+        // measured 2 shield-time decrements per tick on the live 26.3 server, so it is
+        // deliberately not called after a full doTick (plan Evidence fact 7 fallback).
         pinVanillaRegen();
     }
 

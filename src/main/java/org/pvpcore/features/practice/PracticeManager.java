@@ -339,8 +339,8 @@ public final class PracticeManager {
 
     /**
      * Bot whose entity UUID matches; derived at lookup time so respawn leaves no
-     * stale mapping. Falls back to the bot's last live UUID: Citizens despawns the
-     * NPC on death before the death event is handled.
+     * stale mapping. Falls back to the bot's last live UUID: a body may already
+     * be despawned when the death event is handled.
      */
     public PracticeBot botByEntityUuid(UUID entityUuid) {
         if (entityUuid == null) {
@@ -385,7 +385,8 @@ public final class PracticeManager {
             return;
         }
         PracticeSession target = session;
-        long delay = session.respawnBreaker().recordDeath(Bukkit.getCurrentTick());
+        long delay = Math.max(session.respawnBreaker().recordDeath(Bukkit.getCurrentTick()),
+                bridge.corpseDelayTicks(old));
         bridge.remove(old);
         target.setBot(null);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
