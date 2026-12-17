@@ -21,7 +21,8 @@ is resolved, so chat-only commitments do not get lost.
 - `rtp.yml`: move off the Bukkit path in `RtpModule` and in the profile's
   random-teleport step onto the managed layer.
 - `kits/config.yml`: split into 3e-1 (schema and migrations) and 3e-2 (switch readers,
-  delete `KitsConfigLoader`, `ConfigMigrator`, `ConfigSchema`).
+  delete `KitsConfigLoader`, `ConfigMigrator`, `ConfigSchema`). 3e-2 moved rekit
+  resolution to typed `KitsSettings.RekitMappings` and removed `RekitKitResolver`.
 - Delete `ConfigUpdater` and `CoreConfigLoader` once their callers are gone.
 - Versioned migrations and `.bak` pruning for every managed file.
 - `kits/config.yml` publickits decision (3e-1): the managed path keeps the template merge, so
@@ -47,8 +48,8 @@ Defaults in one source, validation tests, build guard. Items:
 - Mechanic settings still read through `getConfig()` directly: clumps,
   custompearlvelocity, legacyprojectiles, nospread.
 - Regear and kit-room config fallbacks.
-- `LegacyKitsImport` still reads raw YAML; migrate or retire once no pre-merge
-  installs remain.
+- `LegacyKitsImport` still reads raw YAML (pre-merge install path); migrate or retire
+  once no pre-merge installs remain.
 - Route migration diagnostics through the codec warning channel (one logging path).
 
 ## Deferred
@@ -73,4 +74,7 @@ Run in one server session when the server is free:
   persists through the atomic write; profile mechanics block keeps comments.
 - `kits/config.yml` comment-line count before and after a profile apply (byte-level
   evidence; the earlier "comments kept" claim is unconfirmed).
+- Kits template bump on a real v1 file.
+- `messages.yml` move live (the v1-only messages move, kept as a pre-step).
+- Publickit re-add log line on a real upgrade.
 - Drop-on-logout penalty behaviour with a logged-in player (LoginCore enforce mode).
