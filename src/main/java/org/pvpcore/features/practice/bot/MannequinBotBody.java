@@ -12,7 +12,7 @@ import org.bukkit.plugin.Plugin;
 
 import java.util.UUID;
 
-/** {@link PracticeBotBody} over a Paper {@link Mannequin}; the 1.21.11 / Citizens-absent fallback. */
+/** {@link PracticeBotBody} over a Paper {@link Mannequin}; the 1.21.11 fallback. */
 public final class MannequinBotBody implements PracticeBotBody {
 
     private final Mannequin mannequin;

@@ -79,8 +79,11 @@ public final class PracticeConfig {
                 yaml.getDouble("bot-defaults.regear-health-threshold", 6.0));
         this.defaultKnockback = yaml.getBoolean("bot-defaults.knockback", true);
         this.defaultNaturalRegen = yaml.getBoolean("bot-defaults.natural-regen", true);
-        this.defaultBotBackend = BotBackend.parse(
-                yaml.getString("bot-defaults.bot-backend"), BotBackend.AUTO);
+        String rawBotBackend = yaml.getString("bot-defaults.bot-backend");
+        if (rawBotBackend != null && rawBotBackend.trim().equalsIgnoreCase("citizens")) {
+            warn("practice: bot-backend 'citizens' is deprecated, use 'serverplayer'");
+        }
+        this.defaultBotBackend = BotBackend.parse(rawBotBackend, BotBackend.AUTO);
         // shortcut: one bot per player, raise when multi-bot sessions are implemented
         this.maxBotsPerPlayer = 1;
     }
@@ -100,6 +103,17 @@ public final class PracticeConfig {
 
     private static int clamp(int value, int min, int max) {
         return Math.max(min, Math.min(max, value));
+    }
+
+    private static void warn(String message) {
+        try {
+            var logger = Bukkit.getLogger();
+            if (logger != null) {
+                logger.warning(message);
+            }
+        } catch (Throwable ignored) {
+            // No server running (unit tests); the value still parses.
+        }
     }
 
     private static String validatedWorldName(String raw) {

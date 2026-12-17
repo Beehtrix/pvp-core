@@ -11,13 +11,13 @@ import org.pvpcore.config.Messages;
 import org.pvpcore.features.practice.bot.BotBackend;
 import org.pvpcore.features.practice.bot.BotBackendSelector;
 import org.pvpcore.features.practice.bot.BotPingPacketListener;
-import org.pvpcore.features.practice.bot.CitizensBotBridge;
-import org.pvpcore.features.practice.bot.CitizensBotRebinder;
-import org.pvpcore.features.practice.bot.CitizensGate;
 import org.pvpcore.features.practice.bot.HurtFlashRelay;
 import org.pvpcore.features.practice.bot.LazyBotBridge;
 import org.pvpcore.features.practice.bot.MannequinBotBridge;
+import org.pvpcore.features.practice.bot.NmsServerPlayerGate;
 import org.pvpcore.features.practice.bot.PracticeBotBridge;
+import org.pvpcore.features.practice.bot.ServerPlayerAccess;
+import org.pvpcore.features.practice.bot.ServerPlayerBotBridge;
 import org.pvpcore.util.VersionSupport;
 import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.world.PocketDimensionManager;
@@ -54,7 +54,6 @@ public final class PracticeModule implements PvPCoreModule {
     private PracticeListener listener;
     private org.bukkit.scheduler.BukkitTask botTickTask;
     private Object pingListener;
-    private Object citizensRebinder;
 
     public PracticeModule(PvPCorePlugin plugin) {
         this.plugin = plugin;
@@ -92,8 +91,8 @@ public final class PracticeModule implements PvPCoreModule {
                 }
             });
             manager = new PracticeManager(plugin, config, dimension);
-            // Resolve on first use, not here: pvp-core loads at STARTUP while Citizens
-            // enables at POSTWORLD, so an enable-time gate would freeze AUTO on Mannequin.
+            // Resolve on first use, not here: the resolver cost and the one backend log
+            // line belong to the first actual bot, and the LazyBotBridge caches the result.
             PracticeManager lazyManager = manager;
             bridge = new LazyBotBridge(() -> createBridge(lazyManager));
             manager.setBridge(bridge);
@@ -119,54 +118,32 @@ public final class PracticeModule implements PvPCoreModule {
     }
 
     /**
-     * Picks the bot backend behind the Citizens gate: {@link CitizensGate} and
-     * {@link BotBackendSelector} run first (no Citizens types), and only the
-     * CITIZENS branch loads {@link CitizensBotBridge}. One log line names the
-     * chosen backend and the decision reason. Called lazily by {@link LazyBotBridge}
-     * on first use, after every plugin (Citizens included) has enabled.
+     * Picks the bot backend behind the NMS gate: {@link NmsServerPlayerGate} and
+     * {@link BotBackendSelector} run first (no NMS bridge types), and only the
+     * SERVERPLAYER branch loads {@link ServerPlayerBotBridge}. One log line names
+     * the chosen backend and the decision reason. Called lazily by
+     * {@link LazyBotBridge} on first use.
      */
     PracticeBotBridge createBridge(PracticeManager manager) {
-        CitizensGate.Status status = CitizensGate.status();
+        NmsServerPlayerGate.Status status = NmsServerPlayerGate.status();
         BotBackendSelector.Decision decision = BotBackendSelector.decide(
                 config.defaultBotBackend(), VersionSupport.minecraftVersion(),
-                status.present(), status.enabled());
-        if (decision.backend() == BotBackend.CITIZENS) {
+                status.eligible(), status.unavailableDetail());
+        if (decision.backend() == BotBackend.SERVERPLAYER) {
             try {
-                PracticeBotBridge citizens = new CitizensBotBridge(manager);
-                registerCitizensRebinder(manager);
-                plugin.getLogger().info("practice: bot backend Citizens (Citizens "
-                        + (status.version() == null ? "unknown" : status.version())
-                        + "; " + decision.reason() + ")");
-                return citizens;
+                PracticeBotBridge serverPlayer = new ServerPlayerBotBridge(manager, new ServerPlayerAccess());
+                plugin.getLogger().info("practice: bot backend ServerPlayer ("
+                        + decision.reason() + ")");
+                return serverPlayer;
             } catch (LinkageError | RuntimeException failure) {
                 plugin.getLogger().warning("practice: bot backend Mannequin ("
-                        + decision.reason() + "; Citizens bridge failed: "
+                        + decision.reason() + "; ServerPlayer bridge failed: "
                         + failure.getMessage() + ")");
                 return new MannequinBotBridge(manager);
             }
         }
         plugin.getLogger().info("practice: bot backend Mannequin (" + decision.reason() + ")");
         return new MannequinBotBridge(manager);
-    }
-
-    /**
-     * Registers the Citizens entity-recreation rebinder once (CITIZENS branch only,
-     * so no Citizens class loads on the Mannequin path). Failure logs and continues
-     * with the Citizens bridge; {@link #disable()} unregisters it.
-     */
-    private void registerCitizensRebinder(PracticeManager manager) {
-        if (citizensRebinder != null) {
-            return;
-        }
-        try {
-            CitizensBotRebinder rebinder = new CitizensBotRebinder(manager);
-            plugin.getServer().getPluginManager().registerEvents(rebinder, plugin);
-            citizensRebinder = rebinder;
-        } catch (LinkageError | RuntimeException failure) {
-            citizensRebinder = null;
-            plugin.getLogger().warning("practice: Citizens rebind listener registration failed: "
-                    + failure.getMessage());
-        }
     }
 
     /** Wires the hurt-flash relay once, gated on PacketEvents; logs once when disabled. */
@@ -224,6 +201,10 @@ public final class PracticeModule implements PvPCoreModule {
             var local = botTickTask; botTickTask = null;
             if (local != null) local.cancel();
         });
+        runDisableStep("bot-bridge-shutdown", () -> {
+            PracticeBotBridge local = bridge;
+            if (local != null) local.shutdown();
+        });
         runDisableStep("end-all", () -> {
             PracticeManager local = manager; manager = null;
             if (local != null) local.endAll(EndReason.DISABLE);
@@ -232,10 +213,6 @@ public final class PracticeModule implements PvPCoreModule {
         runDisableStep("listener", () -> {
             var local = listener; listener = null;
             if (local != null) HandlerList.unregisterAll(local);
-        });
-        runDisableStep("citizens-rebind-listener", () -> {
-            Object local = citizensRebinder; citizensRebinder = null;
-            if (local instanceof org.bukkit.event.Listener rebinder) HandlerList.unregisterAll(rebinder);
         });
         runDisableStep("dimension", () -> {
             PocketDimensionManager local = dimension; dimension = null;

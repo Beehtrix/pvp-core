@@ -53,6 +53,8 @@ public final class PracticeBot {
     private long refillGeneration;
     private long spawnedAtTick = -1;
     private long lastHurtFlashTick = -HurtFlash.HURT_WINDOW_TICKS;
+    private long tickFailures;
+    private boolean tickFailureLogged;
 
     public PracticeBot(UUID uuid, PracticeBotBody body, Location spawnAnchor) {
         this.uuid = uuid;
@@ -81,8 +83,8 @@ public final class PracticeBot {
 
     /**
      * The body's own UUID, resolved live so entity recreation is followed. The
-     * last non-null value is kept: Citizens despawns a dead NPC before the death
-     * event finishes, and the death lookup must still find this bot.
+     * last non-null value is kept: a body may already be despawned when the
+     * death event is handled, and the death lookup must still find this bot.
      */
     public UUID entityUuid() {
         UUID live = body == null ? null : body.entityUuid();
@@ -135,7 +137,7 @@ public final class PracticeBot {
             applied = BotHands.applyToTemplate(template41, layout);
         }
         reserve = BotInventoryMapping.reserveOf(applied);
-        if (body != null) {
+        if (body != null && body.isValid()) {
             BotInventoryMapping.applyToEquipment(body.equipment(), applied);
             if (layout != null) {
                 equipTotemsFromReserve(layout);
@@ -187,6 +189,10 @@ public final class PracticeBot {
     /** Faces the nearest threat, keeps the shield up and runs the defensive behaviors. */
     public void tick() {
         if (body == null || !body.isValid()) {
+            return;
+        }
+        body.tickBody();
+        if (!body.isValid()) {
             return;
         }
         faceNearestThreat();
@@ -380,11 +386,11 @@ public final class PracticeBot {
     }
 
     /**
-     * A recreated entity carries no active item. The tracked raise belief is gone
-     * (blocking is read from the body), so there is nothing to reset; the next
-     * tick re-raises through the bridge. The stun cooldown is time-based on the
-     * bot, not the entity, so it is kept. Package-private: called by the
-     * Citizens rebinder only.
+     * Kept for seam symmetry; internal bodies are never recreated. The tracked
+     * raise belief is gone (blocking is read from the body), so there is
+     * nothing to reset; the next tick re-raises through the bridge. The stun
+     * cooldown is time-based on the bot, not the entity, so it is kept.
+     * Package-private: called by the seam tests.
      */
     void onBodyRecreated() {
     }
@@ -423,6 +429,25 @@ public final class PracticeBot {
     /** Atomic guard: a same-tick burst of lethal damage can never spawn duplicates. */
     public boolean beginRespawn() {
         return respawning.compareAndSet(false, true);
+    }
+
+    /**
+     * Records one failed tick. Returns true only for the first failure, so the
+     * caller logs it once and later failures are only counted (the repo's
+     * log-first-then-count pattern, see ProjectileAgeListener#fail).
+     */
+    public boolean recordTickFailure() {
+        tickFailures++;
+        if (tickFailureLogged) {
+            return false;
+        }
+        tickFailureLogged = true;
+        return true;
+    }
+
+    /** Number of failed ticks; for diagnostics and tests. */
+    public long tickFailures() {
+        return tickFailures;
     }
 
     public void finishRespawn() {

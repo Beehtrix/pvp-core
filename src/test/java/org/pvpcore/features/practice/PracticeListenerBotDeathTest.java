@@ -33,9 +33,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Death-path regression: a Citizens PLAYER NPC dies as a player
- * (PlayerDeathEvent), and its body may already be despawned when the death is
- * handled, so the bot lookup must not depend only on the live entity UUID.
+ * Death-path regression: a bot body dies as a player (PlayerDeathEvent), and
+ * it may already be despawned when the death is handled, so the bot lookup
+ * must not depend only on the live entity UUID.
  */
 class PracticeListenerBotDeathTest {
 
@@ -44,6 +44,7 @@ class PracticeListenerBotDeathTest {
     private PracticeManager manager;
     private final List<PracticeBot> removed = new ArrayList<>();
     private final List<PracticeSession> spawned = new ArrayList<>();
+    private long corpseDelay;
 
     @BeforeEach
     void setUp() {
@@ -60,6 +61,7 @@ class PracticeListenerBotDeathTest {
             @Override public void nudgeActiveItem(PracticeBot bot) { }
             @Override public void hideBotFrom(PracticeBot bot, Player viewer) { }
             @Override public void showBotTo(PracticeBot bot, Player viewer) { }
+            @Override public long corpseDelayTicks(PracticeBot bot) { return corpseDelay; }
         });
         server.getPluginManager().registerEvents(
                 new PracticeListener(manager, config, null), plugin);
@@ -127,7 +129,7 @@ class PracticeListenerBotDeathTest {
         Player botEntity = (Player) bot.entity();
         // The damage handler resolves the bot while the entity is still alive...
         assertSame(bot, manager.botByEntityUuid(botEntity.getUniqueId()));
-        // ...then Citizens despawns the NPC before the death event is handled.
+        // ...then the body despawns before the death event is handled.
         ((RecordingBody) bot.body()).entityDespawned = true;
 
         PlayerDeathEvent event = playerDeath(botEntity);
@@ -137,6 +139,37 @@ class PracticeListenerBotDeathTest {
         assertEquals(List.of(bot), removed);
         assertEquals(List.of(session), spawned);
         assertNull(session.bot());
+    }
+
+    @Test
+    void botDeathSuppressesTheDeathMessage() {
+        PracticeSession session = sessionWithBot(server.addPlayer());
+        Player botEntity = (Player) session.bot().entity();
+        PlayerDeathEvent botDeath = playerDeath(botEntity);
+        server.getPluginManager().callEvent(botDeath);
+        assertNull(botDeath.getDeathMessage());
+
+        Player player = server.addPlayer();
+        PlayerDeathEvent playerDeath = playerDeath(player);
+        server.getPluginManager().callEvent(playerDeath);
+        assertEquals("slain", playerDeath.getDeathMessage());
+    }
+
+    @Test
+    void respawnWaitsForCorpseDelayWhenBackendReportsOne() {
+        corpseDelay = 15;
+        PracticeSession session = sessionWithBot(server.addPlayer());
+        PracticeBot bot = session.bot();
+        Player botEntity = (Player) bot.entity();
+
+        server.getPluginManager().callEvent(playerDeath(botEntity));
+        server.getScheduler().performTicks(1);
+
+        assertEquals(List.of(bot), removed);
+        assertEquals(List.of(), spawned);
+
+        server.getScheduler().performTicks(14);
+        assertEquals(List.of(session), spawned);
     }
 
     @Test

@@ -42,6 +42,7 @@ import org.pvpcore.features.practice.bot.BotDecisions;
 import org.pvpcore.features.practice.bot.HurtFlash;
 import org.pvpcore.features.practice.bot.PracticeBot;
 import org.pvpcore.features.practice.bot.PracticeDamageAuth;
+import org.pvpcore.features.practice.bot.ServerPlayerBotBody;
 import org.pvpcore.features.practice.config.PracticeConfig;
 import org.pvpcore.features.practice.model.PracticeSession;
 import org.pvpcore.features.practice.world.PocketDimensionManager;
@@ -83,14 +84,16 @@ public final class PracticeListener implements Listener {
 
     @EventHandler
     public void onOwnerDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
+        // Also receives bot deaths: sessions are keyed by owner UUID, and the bot UUID
+        // is deterministic (uuidFor), so endSession(botEntityUuid) is a no-op.
         manager.endSession(event.getEntity().getUniqueId(), EndReason.DEATH);
     }
 
     /**
-     * Citizens PLAYER NPCs die as players. Resolve at LOWEST: the dying entity still
-     * exists there, before Citizens despawns the NPC, so the bot is found even when a
-     * later pass would only see a despawned body. The respawn CAS collapses a second
-     * death event for the same death.
+     * Player bodies die as players. Resolve at LOWEST: the body may already be
+     * dead/despawned when the death is handled, so the bot is found through the
+     * last known UUID. The respawn CAS collapses a second death event for the
+     * same death.
      */
     @EventHandler(priority = EventPriority.LOWEST)
     public void onBotPlayerDeath(org.bukkit.event.entity.PlayerDeathEvent event) {
@@ -107,6 +110,14 @@ public final class PracticeListener implements Listener {
         PracticeBot bot = manager.botByEntityUuid(event.getEntity().getUniqueId());
         if (bot == null) {
             return;
+        }
+        if (event instanceof org.bukkit.event.entity.PlayerDeathEvent playerDeath) {
+            // Never let a bot death broadcast a vanilla death message to the server.
+            playerDeath.setDeathMessage(null);
+            if (bot.body() instanceof ServerPlayerBotBody serverBody) {
+                // Stops tickBody immediately; the corpse window is scheduled by the bridge.
+                serverBody.markDying();
+            }
         }
         event.getDrops().clear();
         event.setDroppedExp(0);
@@ -154,7 +165,7 @@ public final class PracticeListener implements Listener {
         }
     }
 
-    /** Relays the hurt animation the Citizens NPC drops to the bot's owner (MONITOR, read-only). */
+    /** Relays the hurt animation the bot's silent connection drops to the bot's owner (MONITOR, read-only). */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBotHurtFlash(org.bukkit.event.entity.EntityDamageEvent event) {
         try {
