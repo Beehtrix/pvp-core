@@ -118,7 +118,7 @@ jobs:
 
           ### Verified Minecraft compatibility
 
-          - Paper 1.21.11 through 26.4 (descriptor `api-version: '1.21.11'`; compile floor Paper 1.21.11, test lane Paper 26.3)
+          - Paper 1.21.11 through 26.4.1 (descriptor `api-version: '1.21.11'`; compile floor Paper 1.21.11, test lane Paper 26.3)
 
           ### Breaking changes
 
