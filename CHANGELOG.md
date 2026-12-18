@@ -12,6 +12,7 @@ This file tracks notable changes to **pvp-core** (formerly PvPCore). This projec
 
 ### Changed
 
+- Supported Paper range now includes **26.4** and **26.4.1** (`VersionSupport.MAXIMUM` and the practice bot ServerPlayer gate); README, descriptors and docs follow.
 - Combat logout penalty default is now `drop` (was `none`); a missing `penalty.mode` is written into the file as `drop`.
 - The worldgen legacy desert fallback was removed; the migration owns those keys now.
 - `/pvpcore profile` applies every file in one all-or-nothing transaction, and keeps comments in the root, combat, teleport and worldgen files.
