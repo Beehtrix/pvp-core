@@ -3,8 +3,9 @@ package org.pvpcore.features.kits;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.commands.kits.impl.features.RegearCommand;
-import org.pvpcore.config.kits.ConfigMigrator;
-import org.pvpcore.config.kits.KitsConfigLoader;
+import org.pvpcore.config.kits.KitsConfigCodec;
+import org.pvpcore.config.kits.KitsSettings;
+import org.pvpcore.config.managed.ManagedConfig;
 import org.pvpcore.features.kits.data.KitRoomDataManager;
 import org.pvpcore.listeners.antiexploit.CommandListener;
 import org.pvpcore.listeners.antiexploit.ShulkerDropItemsListener;
@@ -24,8 +25,6 @@ import org.pvpcore.util.kits.Lang;
 import org.pvpcore.util.kits.StyleManager;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
@@ -33,6 +32,7 @@ import org.bukkit.plugin.Plugin;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -80,24 +80,25 @@ final class KitsLifecycle {
         try {
             LegacyKitsImport.importIfNeeded(Kits.plugin);
 
-            if (!new ConfigMigrator(Kits.plugin).migrate()) {
-                fail("Kits failed to load: config migration failed; see errors above.");
+            ManagedConfig.Loaded<KitsSettings> loaded;
+            try {
+                loaded = KitsConfigCodec.load(Kits.plugin);
+            } catch (Exception configFailure) {
+                fail("Unable to load kits/config.yml: " + configFailure.getMessage(), configFailure);
                 disable(kits);
                 return;
             }
-
-            KitsConfigLoader.LoadedConfig loaded = new KitsConfigLoader(Kits.plugin).load();
-            if (loaded == null) {
-                fail("Kits failed to load: could not read Kits/config.yml.");
+            loaded.report(Kits.plugin.getLogger(), "kits");
+            if (loaded.keepPrevious()) {
+                fail("Kits failed to load: kits/config.yml could not be read; see errors above.");
                 disable(kits);
                 return;
             }
 
             // The module always initializes — the 'enabled' flag gates every use
             // (commands, listeners, broadcasts) so /pvpcore reload can flip it both ways.
-            Kits.config = loaded.config();
             Kits.configFile = loaded.file();
-            Kits.context.setConfig(loaded.config());
+            Kits.context.setSettings(loaded.value());
             Kits.context.setConfigFile(loaded.file());
 
             if (!isContextEnabled(Kits.context)) {
@@ -207,16 +208,12 @@ final class KitsLifecycle {
 
         // Read file off the main thread so an oversized / locked config cannot stall ticks.
         Bukkit.getAsyncScheduler().runNow(Kits.plugin, asyncTask -> {
-            KitsConfigLoader.LoadedConfig loaded;
+            ManagedConfig.Loaded<KitsSettings> loaded;
             try {
-                loaded = new KitsConfigLoader(Kits.plugin).load();
-            } catch (RuntimeException e) {
+                loaded = KitsConfigCodec.load(Kits.plugin);
+            } catch (Exception e) {
                 Kits.plugin.getLogger().log(Level.SEVERE,
                         "Kits reload aborted: could not read Kits/config.yml", e);
-                return;
-            }
-            if (loaded == null) {
-                Kits.plugin.getLogger().severe("Kits reload aborted: could not read Kits/config.yml");
                 return;
             }
 
@@ -229,10 +226,13 @@ final class KitsLifecycle {
                     ctx = new KitsContext(Kits.plugin);
                     Kits.context = ctx;
                 }
-                Kits.config = loaded.config();
-                Kits.configFile = loaded.file();
-                ctx.setConfig(loaded.config());
-                ctx.setConfigFile(loaded.file());
+                // Build the complete typed set first; a failed load keeps the previous one.
+                if (!applyReload(ctx, loaded)) {
+                    Kits.plugin.getLogger().severe(
+                            "kits: config could not be reloaded; keeping the previous settings");
+                    return;
+                }
+                loaded.report(Kits.plugin.getLogger(), "kits");
 
                 // Staged cosmetic edits and chat prompts from the old config must not write
                 // through a reloaded manager. Reopening the editor starts a fresh session.
@@ -343,7 +343,6 @@ final class KitsLifecycle {
         // 6. Clear static state so the old classloader can be GC'd on /reload.
         kits.updateChecker = null;
         kits.backupManager = null;
-        Kits.config = null;
         Kits.configFile = null;
         Kits.regearCommand = null;
         if (Kits.context != null) {
@@ -356,7 +355,7 @@ final class KitsLifecycle {
             Kits.context.setBroadcastManager(null);
             Kits.context.setKitShareManager(null);
             Kits.context.setKitRoomDataManager(null);
-            Kits.context.setConfig(null);
+            Kits.context.setSettings(null);
             Kits.context.setConfigFile(null);
         }
         Kits.context = null;
@@ -370,20 +369,21 @@ final class KitsLifecycle {
     // ---------------------------------------------------------------------
 
     static void loadPublicKitsIdsFromConfig(KitsContext ctx) {
-        if (ctx == null || ctx.config() == null || ctx.kitManager() == null || Kits.plugin == null) {
+        if (ctx == null || ctx.settings() == null || ctx.kitManager() == null || Kits.plugin == null) {
             return;
         }
-        ConfigurationSection publicKitsSection = ctx.config().getConfigurationSection("publickits");
-        if (publicKitsSection == null) {
+        Map<String, KitsSettings.PublicKitEntry> publicKits = ctx.settings().publicKits();
+        if (publicKits.isEmpty()) {
             Kits.plugin.getLogger().warning("No public kits found in config!");
             return;
         }
 
         KitManager km = ctx.kitManager();
-        for (String key : publicKitsSection.getKeys(false)) {
+        for (Map.Entry<String, KitsSettings.PublicKitEntry> entry : publicKits.entrySet()) {
+            String key = entry.getKey();
             try {
-                String name = ctx.config().getString("publickits." + key + ".name", key);
-                String iconName = ctx.config().getString("publickits." + key + ".icon", "");
+                String name = entry.getValue().name();
+                String iconName = entry.getValue().icon();
                 Material icon = (iconName == null || iconName.isBlank())
                         ? null
                         : Material.matchMaterial(iconName);
@@ -428,8 +428,22 @@ final class KitsLifecycle {
     }
 
     static boolean isContextEnabled(KitsContext ctx) {
-        FileConfiguration cfg = ctx != null ? ctx.config() : Kits.config;
-        return cfg != null && cfg.getBoolean("enabled", false);
+        return ctx != null && ctx.isEnabled();
+    }
+
+    /**
+     * Swaps a reloaded kits config in, or keeps the previous set. Returns false when the
+     * previous settings were kept (corrupt file, failed migration, newer schema), so the
+     * caller aborts the reload without touching the live singletons.
+     */
+    static boolean applyReload(KitsContext ctx, ManagedConfig.Loaded<KitsSettings> loaded) {
+        if (ctx == null || loaded == null || loaded.keepPrevious()) {
+            return false;
+        }
+        Kits.configFile = loaded.file();
+        ctx.setSettings(loaded.value());
+        ctx.setConfigFile(loaded.file());
+        return true;
     }
 
     // ---------------------------------------------------------------------
@@ -522,14 +536,14 @@ final class KitsLifecycle {
         registerListener(new KitEditorDropGuard(), Kits.plugin);
         registerListener(new AutoRekitListener(Kits.plugin, ctx), Kits.plugin);
 
-        FileConfiguration cfg = ctx.config();
-        if (cfg != null && cfg.getBoolean("death.condensed-drops", false)) {
+        KitsSettings settings = ctx.settings();
+        if (settings != null && settings.bool("death.condensed-drops", false)) {
             registerListener(new OldDeathDropListener(), Kits.plugin);
         }
-        if (cfg != null && cfg.getBoolean("anti-exploit.block-spaces-in-commands", false)) {
+        if (settings != null && settings.bool("anti-exploit.block-spaces-in-commands", false)) {
             registerListener(new CommandListener(), Kits.plugin);
         }
-        if (cfg != null && cfg.getBoolean("anti-exploit.prevent-shulkers-dropping-items", false)) {
+        if (settings != null && settings.bool("anti-exploit.prevent-shulkers-dropping-items", false)) {
             registerListener(new ShulkerDropItemsListener(), Kits.plugin);
         }
     }

@@ -28,8 +28,8 @@ public class StyleManager {
         loadConfig();
     }
 
-    private org.bukkit.configuration.file.FileConfiguration cfg() {
-        return context.config();
+    private org.pvpcore.config.kits.KitsSettings settings() {
+        return context.settings();
     }
 
     /** why: static shutdown retained for module disable/reload lifecycle cleanup of singleton-style state. */
@@ -38,16 +38,16 @@ public class StyleManager {
     }
 
     public void loadConfig() {
-        org.bukkit.configuration.file.FileConfiguration c = cfg();
+        org.pvpcore.config.kits.KitsSettings c = settings();
         try {
             this.glassMaterial = Material.valueOf(c != null
-                    ? c.getString("interface.glass-material", "LIGHT_BLUE_STAINED_GLASS_PANE")
+                    ? c.string("interface.glass-material", "LIGHT_BLUE_STAINED_GLASS_PANE")
                     : "LIGHT_BLUE_STAINED_GLASS_PANE");
         } catch (IllegalArgumentException e) {
             this.glassMaterial = Material.LIGHT_BLUE_STAINED_GLASS_PANE;
         }
 
-        String colorTag = c != null ? c.getString("interface.main-color", "<#6ea8d9>") : "<#6ea8d9>";
+        String colorTag = c != null ? c.string("interface.main-color", "<#6ea8d9>") : "<#6ea8d9>";
         this.titleColorTag = colorTag;
         this.titleColor = miniMessageToLegacy(colorTag);
     }

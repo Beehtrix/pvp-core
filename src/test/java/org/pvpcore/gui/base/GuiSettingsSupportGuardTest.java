@@ -46,7 +46,7 @@ class GuiSettingsSupportGuardTest {
     @Test
     void guiBackedSessionStillResolves() {
         KitsContext ctx = new KitsContext(plugin);
-        ctx.setConfig(new YamlConfiguration());
+        ctx.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.empty());
         GUI gui = GUI.getOrCreate(plugin, ctx);
 
         GuiSettingsSupport.Return result =

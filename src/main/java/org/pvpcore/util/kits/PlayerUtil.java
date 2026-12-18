@@ -60,7 +60,7 @@ public class PlayerUtil {
 
         // Remove potion effects if configured to do so
         var kits = kitsContext();
-        if (kits != null && kits.config() != null && kits.config().getBoolean("heal.clear-effects", false)) {
+        if (kits != null && kits.settings() != null && kits.settings().bool("heal.clear-effects", false)) {
             p.getActivePotionEffects().forEach(potionEffect -> p.removePotionEffect(potionEffect.getType()));
         }
         if (kits != null && kits.lang() != null) kits.lang().send(p, "success.healed");

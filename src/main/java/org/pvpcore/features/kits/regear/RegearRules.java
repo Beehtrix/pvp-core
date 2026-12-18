@@ -2,12 +2,11 @@ package org.pvpcore.features.kits.regear;
 
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.PotionMeta;
+import org.pvpcore.config.kits.KitsSettings;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -69,14 +68,14 @@ public final class RegearRules {
         this.rules = List.copyOf(rules);
     }
 
-    public static RegearRules parse(FileConfiguration config) {
-        boolean invert = config.getBoolean("regear.invert-whitelist", false);
-        boolean restoreExact = config.getBoolean("regear.restore-exact-positions", true);
-        boolean restoreArmor = config.getBoolean("regear.restore-armor", false);
-        boolean restoreOffhand = config.getBoolean("regear.restore-offhand", false);
+    public static RegearRules parse(KitsSettings config) {
+        boolean invert = config.bool("regear.invert-whitelist", false);
+        boolean restoreExact = config.bool("regear.restore-exact-positions", true);
+        boolean restoreArmor = config.bool("regear.restore-armor", false);
+        boolean restoreOffhand = config.bool("regear.restore-offhand", false);
 
         OverflowAction overflow = OverflowAction.DROP;
-        String configured = config.getString("regear.overflow.action", "drop");
+        String configured = config.string("regear.overflow.action", "drop");
         if (configured != null) {
             try {
                 overflow = OverflowAction.valueOf(configured.trim().toUpperCase(Locale.ROOT));
@@ -86,35 +85,30 @@ public final class RegearRules {
         }
 
         List<Rule> parsed = new ArrayList<>();
-        ConfigurationSection rulesSection = config.getConfigurationSection("regear.rules");
-        if (rulesSection != null) {
-            for (String name : rulesSection.getKeys(false)) {
-                Material material = Material.matchMaterial(name.trim());
-                if (material == null || !material.isItem() || material.isAir()) {
-                    continue; // Fail closed: an invalid rule never matches anything.
-                }
-                ConfigurationSection entry = rulesSection.getConfigurationSection(name);
-                if (entry == null) continue;
-
-                Map<Enchantment, Integer> enchantments = new HashMap<>();
-                ConfigurationSection enchants = entry.getConfigurationSection("enchantments");
-                if (enchants != null) {
-                    for (String key : enchants.getKeys(false)) {
-                        NamespacedKey id = NamespacedKey.fromString(key.trim().toLowerCase(Locale.ROOT));
-                        Enchantment enchant = id == null ? null : Enchantment.getByKey(id);
-                        int level = enchants.getInt(key, 0);
-                        if (enchant != null && level > 0) enchantments.put(enchant, level);
-                    }
-                }
-                Boolean unbreakable = entry.contains("unbreakable") && entry.isBoolean("unbreakable")
-                        ? entry.getBoolean("unbreakable") : null;
-                String potionType = entry.contains("potion-type") ? entry.getString("potion-type") : null;
-                if (potionType != null) potionType = potionType.trim().toLowerCase(Locale.ROOT);
-                parsed.add(new Rule(material, Map.copyOf(enchantments), unbreakable, potionType));
+        for (String name : config.keys("regear.rules")) {
+            Material material = Material.matchMaterial(name.trim());
+            if (material == null || !material.isItem() || material.isAir()) {
+                continue; // Fail closed: an invalid rule never matches anything.
             }
+            String base = "regear.rules." + name;
+            if (!config.isSection(base)) continue;
+
+            Map<Enchantment, Integer> enchantments = new HashMap<>();
+            for (String key : config.keys(base + ".enchantments")) {
+                NamespacedKey id = NamespacedKey.fromString(key.trim().toLowerCase(Locale.ROOT));
+                Enchantment enchant = id == null ? null : Enchantment.getByKey(id);
+                int level = config.integer(base + ".enchantments." + key, 0);
+                if (enchant != null && level > 0) enchantments.put(enchant, level);
+            }
+            Object rawUnbreakable = config.get(base + ".unbreakable");
+            Boolean unbreakable = rawUnbreakable instanceof Boolean value ? value : null;
+            String potionType = config.contains(base + ".potion-type")
+                    ? config.string(base + ".potion-type", null) : null;
+            if (potionType != null) potionType = potionType.trim().toLowerCase(Locale.ROOT);
+            parsed.add(new Rule(material, Map.copyOf(enchantments), unbreakable, potionType));
         }
         // Legacy entries stay material-only and merge with the meta-aware rules.
-        for (String name : config.getStringList("regear.whitelist")) {
+        for (String name : config.stringList("regear.whitelist")) {
             Material material = Material.matchMaterial(name.trim());
             if (material != null && material.isItem() && !material.isAir()) {
                 parsed.add(new Rule(material, Map.of(), null, null));

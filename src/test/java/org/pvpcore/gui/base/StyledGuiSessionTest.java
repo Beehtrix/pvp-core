@@ -56,7 +56,7 @@ class StyledGuiSessionTest {
         KitsContext ctx = new KitsContext(plugin);
         FileConfiguration cfg = new YamlConfiguration();
         cfg.set("interface.glass-material", "RED_STAINED_GLASS_PANE");
-        ctx.setConfig(cfg);
+        ctx.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(cfg));
         ctx.setStyleManager(new StyleManager(ctx));
 
         // Mirrors the one-line registration in KitsLifecycle.enable(); this checks the

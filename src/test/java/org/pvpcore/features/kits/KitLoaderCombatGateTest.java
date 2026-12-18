@@ -176,7 +176,7 @@ class KitLoaderCombatGateTest {
         YamlConfiguration config = new YamlConfiguration();
         config.set("kits.load-overflow", "destroy");
         config.set("kits.load-cooldown-seconds", cooldownSeconds);
-        ctx.setConfig(config);
+        ctx.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(config));
         ctx.setLang(lang);
         ctx.setItemFilter(new ItemFilter(ctx));
 

@@ -20,7 +20,8 @@ public final class LocationAccess {
     public LocationAccess(org.pvpcore.features.kits.KitsContext context) {
         this.context = java.util.Objects.requireNonNull(context, "context");
         this.plugin = context.plugin();
-        this.rules = LocationRules.parse(context.config());
+        org.pvpcore.config.kits.KitsSettings settings = context.settings();
+        this.rules = settings == null ? Map.of() : settings.locations();
         instance = this;
     }
 

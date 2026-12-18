@@ -190,6 +190,15 @@ public final class ManagedConfig<T> {
         ConfigurationNode before = ConfigDocumentIO.parseText(originalText);
         ConfigurationNode after = before.copy();
         edit.accept(after);
+        return patchText(originalText, before, after, templateText);
+    }
+
+    /**
+     * The text diff behind {@link #patchText}: applies the difference between two trees to the
+     * original text. Exposed for callers that already hold the intended tree.
+     */
+    public static String patchText(String originalText, ConfigurationNode before,
+                                   ConfigurationNode after, String templateText) throws IOException {
         return CommentPreservingWriter.patch(originalText, before, after, templateText);
     }
 

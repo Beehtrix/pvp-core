@@ -6,7 +6,6 @@ import org.pvpcore.storage.kits.StorageManager;
 import org.pvpcore.storage.kits.sql.SQLite;
 import org.pvpcore.util.kits.IDUtil;
 import org.pvpcore.util.kits.Serializer;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.ItemStack;
 
@@ -402,7 +401,7 @@ final class KitRecordStore {
         queueWrite(key, DELETED);
     }
 
-    void shutdown(FileConfiguration config) {
+    void shutdown() {
         // close() returns only after the storage worker terminated, so failedWrites below is final.
         storageWork.close();
         if (!storageWork.isTerminatedSafely()) {

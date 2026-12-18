@@ -46,7 +46,7 @@ class AutoRekitListenerShutdownTest {
         config.set("enabled", true);
         config.set("rekit.respawn.enabled", true);
         config.set("rekit.respawn.delay-ticks", 5);
-        kits.setConfig(config);
+        kits.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(config));
 
         AutoRekitListener listener = new AutoRekitListener(plugin, kits);
         Player player = server.addPlayer();

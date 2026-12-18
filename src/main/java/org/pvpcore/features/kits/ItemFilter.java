@@ -56,9 +56,11 @@ public class ItemFilter {
     public ItemFilter(KitsContext context) {
         this.context = java.util.Objects.requireNonNull(context, "context");
         this.plugin = context.plugin();
-        this.settings = ItemFilterRules.parse(context.config());
-        CustomizeRules customize = CustomizeRules.parse(
-                context.config() == null ? null : context.config().getConfigurationSection("customize"));
+        org.pvpcore.config.kits.KitsSettings kitsSettings = context.settings();
+        this.settings = kitsSettings == null
+                ? ItemFilterRules.parse(null) : kitsSettings.itemFilter();
+        CustomizeRules customize = kitsSettings == null
+                ? CustomizeRules.parse(null) : kitsSettings.customize();
         this.fallbackAllowOverLevelled = customize.allowOverLevelledEnchants();
         this.fallbackAllowIncompatible = customize.allowIncompatibleEnchants();
     }
