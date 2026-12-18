@@ -56,7 +56,7 @@ class KitsXImporterSlotRangeTest {
         YamlConfiguration config = new YamlConfiguration();
         config.set("kits.max-slots", 90);
         context = new KitsContext(plugin);
-        context.setConfig(config);
+        context.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(config));
         manager = new RecordingKitManager(context);
         context.setKitManager(manager);
         Kits.context = context;

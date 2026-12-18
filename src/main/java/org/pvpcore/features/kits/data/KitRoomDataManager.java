@@ -43,14 +43,6 @@ public class KitRoomDataManager {
 
     private int pageCount;
 
-    /** why: stateless config parsing helper retained for external/legacy compatibility and config validation. */
-    public static int configuredPages(org.bukkit.configuration.ConfigurationSection config) {
-        if (!config.contains("kitroom.pages")) return DEFAULT_PAGE_COUNT;
-        if (!config.isInt("kitroom.pages") || config.getInt("kitroom.pages") < 1 || config.getInt("kitroom.pages") > MAX_PAGE_COUNT)
-            throw new IllegalArgumentException("kitroom.pages must be a whole number from 1 to " + MAX_PAGE_COUNT);
-        return config.getInt("kitroom.pages");
-    }
-
     public int getPageCount() { return pageCount; }
 
     private final ArrayList<ItemStack[]> kitroomData;
@@ -73,8 +65,8 @@ public class KitRoomDataManager {
     public KitRoomDataManager(KitsContext context) {
         this.context = java.util.Objects.requireNonNull(context, "context");
         this.plugin = context.plugin();
-        org.bukkit.configuration.file.FileConfiguration cfg = context.config();
-        this.pageCount = configuredPages(cfg != null ? cfg : plugin.getConfig());
+        org.pvpcore.config.kits.KitsSettings settings = context.settings();
+        this.pageCount = settings == null ? DEFAULT_PAGE_COUNT : settings.kitRoomPages();
         kitroomData = new ArrayList<>();
 
         this.metaFile = new File(plugin.getDataFolder(), "kitroom_meta.yml");
@@ -134,16 +126,19 @@ public class KitRoomDataManager {
             }
         } else {
             // AUTO IMPORT: If the meta file doesn't exist, grab the names/icons from the old config.yml
-            org.bukkit.configuration.file.FileConfiguration cfg = context.config();
-            org.bukkit.configuration.ConfigurationSection itemsSection = cfg == null ? null : cfg.getConfigurationSection("kitroom.items");
-            if (itemsSection != null) {
-                for (String key : itemsSection.getKeys(false)) {
+            org.pvpcore.config.kits.KitsSettings settings = context.settings();
+            java.util.Set<String> itemKeys = settings == null
+                    ? java.util.Set.of() : settings.keys("kitroom.items");
+            boolean hasItemsSection = settings != null && settings.isSection("kitroom.items");
+            if (hasItemsSection) {
+                for (String key : itemKeys) {
                     try {
                         int pageIndex = Integer.parseInt(key) - 1;
                         if (pageIndex >= 0 && pageIndex < MAX_PAGE_COUNT) {
-                            String name = itemsSection.getString(key + ".name", "Page " + (pageIndex + 1));
-                            String title = itemsSection.getString(key + ".title", name);
-                            String materialName = itemsSection.getString(key + ".material", "CHEST");
+                            String base = "kitroom.items." + key;
+                            String name = settings.string(base + ".name", "Page " + (pageIndex + 1));
+                            String title = settings.string(base + ".title", name);
+                            String materialName = settings.string(base + ".material", "CHEST");
                             Material icon = Material.matchMaterial(materialName);
 
                             pageNames.set(pageIndex, name);
@@ -155,7 +150,7 @@ public class KitRoomDataManager {
                     } catch (NumberFormatException ignored) {}
                 }
 
-                int configPages = cfg == null ? DEFAULT_PAGE_COUNT : cfg.getInt("kitroom.pages", DEFAULT_PAGE_COUNT);
+                int configPages = settings.kitRoomPages();
                 if (configPages > pageCount) {
                     this.pageCount = Math.min(configPages, MAX_PAGE_COUNT);
                 }

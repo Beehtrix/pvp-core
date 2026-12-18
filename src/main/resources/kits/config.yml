@@ -2,7 +2,7 @@
 # auto-regear, MOTD, queued broadcasts are all turned off). Applied on /pvp-core reload.
 # Older configs are backed up and migrated automatically.
 enabled: false
-config-version: 3
+config-version: 4
 
 # SQLite is the only supported storage backend; the bundled driver covers
 # Linux/Windows x86_64. (Earlier templates advertised other backends that

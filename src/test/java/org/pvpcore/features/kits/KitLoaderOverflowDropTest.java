@@ -93,7 +93,7 @@ class KitLoaderOverflowDropTest {
         YamlConfiguration config = new YamlConfiguration();
         config.set("kits.load-overflow", overflow);
         config.set("kits.load-cooldown-seconds", 0);
-        ctx.setConfig(config);
+        ctx.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(config));
         ctx.setLang(new SilentLang(plugin));
         ctx.setItemFilter(new ItemFilter(ctx));
 

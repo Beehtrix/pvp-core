@@ -14,7 +14,8 @@ public class SoundManager {
     private static Sound getSound(String key, String defaultName) {
         String path = BASE_KEY + key;
         var kits = kitsContext();
-        String soundName = kits != null && kits.config() != null ? kits.config().getString(path, defaultName) : defaultName;
+        var settings = kits == null ? null : kits.settings();
+        String soundName = settings != null ? settings.string(path, defaultName) : defaultName;
 
         // 1. Try to get the configured sound
         if (soundName != null) {
@@ -66,7 +67,8 @@ public class SoundManager {
 
     private static void play(Player player, Sound sound) {
         var kits = kitsContext();
-        if (kits != null && kits.config() != null && !kits.config().getBoolean("sounds.enabled", true)) {
+        var settings = kits == null ? null : kits.settings();
+        if (settings != null && !settings.bool("sounds.enabled", true)) {
             return;
         }
         player.playSound(player.getLocation(), sound, 1.0f, 1.0f);

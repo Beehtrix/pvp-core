@@ -1,7 +1,7 @@
 package org.pvpcore.features.practice.gui;
 
-import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.inventory.ItemStack;
+import org.pvpcore.config.kits.KitsSettings;
 import org.pvpcore.features.kits.KitManager;
 import org.pvpcore.features.kits.PublicKit;
 import org.pvpcore.util.kits.KitSlots;
@@ -59,11 +59,8 @@ public final class PracticeKitSource {
         return entries.subList(from, Math.min(entries.size(), from + pageSize));
     }
 
-    /** Reads {@code kits.max-slots}; the kits context config is the only source. */
-    public static int maxSlots(FileConfiguration kitsConfig) {
-        int configured = kitsConfig == null
-                ? KitSlots.DEFAULT_LIMIT
-                : kitsConfig.getInt("kits.max-slots", KitSlots.DEFAULT_LIMIT);
-        return Math.max(KitSlots.MIN_LIMIT, Math.min(KitSlots.MAX_LIMIT, configured));
+    /** Reads {@code kits.max-slots} through the typed kits settings; the kits context is the only source. */
+    public static int maxSlots(KitsSettings kitsSettings) {
+        return kitsSettings == null ? KitSlots.DEFAULT_LIMIT : kitsSettings.maxKits();
     }
 }

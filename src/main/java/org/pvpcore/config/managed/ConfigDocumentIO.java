@@ -1,6 +1,6 @@
 package org.pvpcore.config.managed;
 
-import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.plugin.Plugin;
 import org.pvpcore.config.store.SafeYaml;
 import org.spongepowered.configurate.ConfigurationNode;
 import org.spongepowered.configurate.yaml.NodeStyle;
@@ -75,7 +75,7 @@ public final class ConfigDocumentIO {
     }
 
     /** Raw text of a bundled jar resource. */
-    public static String readBundledText(JavaPlugin plugin, String relativePath) throws IOException {
+    public static String readBundledText(Plugin plugin, String relativePath) throws IOException {
         try (InputStream in = plugin.getResource(relativePath)) {
             if (in == null) {
                 throw new IOException("bundled resource missing: " + relativePath);

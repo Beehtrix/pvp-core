@@ -82,9 +82,9 @@ public final class BotKitSelectorGui extends GuiScreen {
         return context == null ? null : context.kitManager();
     }
 
-    private org.bukkit.configuration.file.FileConfiguration maxSlotsConfig() {
+    private org.pvpcore.config.kits.KitsSettings maxSlotsConfig() {
         KitsContext context = session.kits();
-        return context == null ? null : context.config();
+        return context == null ? null : context.settings();
     }
 
     @Override

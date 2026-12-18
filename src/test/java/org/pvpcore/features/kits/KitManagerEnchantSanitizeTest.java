@@ -54,7 +54,7 @@ class KitManagerEnchantSanitizeTest {
     }
 
     private KitManager managerWith(YamlConfiguration config) {
-        kits.setConfig(config);
+        kits.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(config));
         kits.setItemFilter(new ItemFilter(kits));
         KitManager manager = new KitManager(kits);
         kits.setKitManager(manager);
