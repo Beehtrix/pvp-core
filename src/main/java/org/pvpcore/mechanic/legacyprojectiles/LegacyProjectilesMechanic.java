@@ -31,6 +31,10 @@ import java.util.logging.Level;
  * or newer still simulates the growing margin, so at close range the visual result and the
  * server result can disagree.</p>
  *
+ * <p>Side effects of spoofing {@code tickCount}: {@code Entity#getTicksLived()} reported to
+ * other plugins is eight higher while the mechanic is on, and render-distance checks that
+ * read the tick count treat the projectile as slightly older. No gameplay effect is known.</p>
+ *
  * <p>The set of projectiles that are affected can be narrowed with a blacklist (default)
  * or a whitelist. Arrows ({@code ARROW} and {@code SPECTRAL_ARROW}) are blacklisted by
  * default. See {@link ProjectileFilter} for the modes. The filter is re-read on

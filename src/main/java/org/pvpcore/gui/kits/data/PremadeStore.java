@@ -192,9 +192,8 @@ public final class PremadeStore {
         kits(kitsContext).forEach(k -> ids.add(k.id));
         String id = uniqueId(name, ids);
 
-        kitsContext.config().set("publickits." + id + ".name", name);
-        kitsContext.config().set("publickits." + id + ".icon", icon.name());
-        kitsContext.saveConfig();
+        org.pvpcore.config.kits.KitsConfigCodec.setPublicKit(
+                kitsContext.plugin(), id, name, icon.name());
 
         PublicKit kit = new PublicKit(id, name, icon);
         kitsContext.kitManager().registerPublicKit(kit);
@@ -203,22 +202,21 @@ public final class PremadeStore {
 
     public static void renameKit(KitsContext kitsContext, PublicKit kit, String name) {
         kit.name = name;
-        kitsContext.config().set("publickits." + kit.id + ".name", name);
-        kitsContext.saveConfig();
+        org.pvpcore.config.kits.KitsConfigCodec.setPublicKitName(
+                kitsContext.plugin(), kit.id, name);
     }
 
     public static void setKitIcon(KitsContext kitsContext, PublicKit kit, Material icon) {
         kit.icon = icon;
-        kitsContext.config().set("publickits." + kit.id + ".icon", icon.name());
-        kitsContext.saveConfig();
+        org.pvpcore.config.kits.KitsConfigCodec.setPublicKitIcon(
+                kitsContext.plugin(), kit.id, icon.name());
     }
 
     /** Removes the kit, its contents, and its category. */
     public static void deleteKit(KitsContext kitsContext, PublicKit kit) {
         kitsContext.kitManager().deletePublicKit(kit.id);
         kitsContext.kitManager().removePublicKit(kit);
-        kitsContext.config().set("publickits." + kit.id, null);
-        kitsContext.saveConfig();
+        org.pvpcore.config.kits.KitsConfigCodec.removePublicKit(kitsContext.plugin(), kit.id);
         ASSIGNED.remove(kit.id);
         save();
     }

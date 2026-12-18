@@ -3,7 +3,7 @@ package org.pvpcore.features.kits;
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.commands.kits.impl.admin.AboutCommandListener;
 import org.pvpcore.commands.kits.impl.features.RegearCommand;
-import org.pvpcore.config.ConfigFiles;
+import org.pvpcore.config.kits.KitsSettings;
 import org.pvpcore.features.kits.data.KitRoomDataManager;
 import org.pvpcore.storage.StorageWorkQueue;
 import org.pvpcore.storage.kits.StorageManager;
@@ -11,9 +11,6 @@ import org.pvpcore.util.kits.BroadcastManager;
 import org.pvpcore.util.kits.Lang;
 import org.pvpcore.util.kits.LocationAccess;
 import org.pvpcore.util.kits.StyleManager;
-import org.bukkit.configuration.file.FileConfiguration;
-
-import java.io.IOException;
 
 import java.nio.file.Path;
 import java.util.Objects;
@@ -26,8 +23,8 @@ import java.util.Objects;
  * <h3>Thread ownership</h3>
  * <ul>
  *   <li>{@link #plugin()} - immutable after construction.</li>
- *   <li>{@link #config()}, {@link #configFile()} - main thread writes; {@code config} is
- *       volatile so async tasks can read the current snapshot.</li>
+ *   <li>{@link #settings()}, {@link #configFile()} - main thread writes; {@code settings} is
+ *       volatile so async tasks can read the current immutable snapshot.</li>
  *   <li>{@link #storageManager()}, {@link #kitManager()} - volatile because the async
  *       keep-alive and the storage worker read them; the services behind them document
  *       their own concurrency rules.</li>
@@ -40,7 +37,7 @@ public final class KitsContext {
 
     private final PvPCorePlugin plugin;
 
-    private volatile FileConfiguration config;
+    private volatile KitsSettings settings;
     private Path configFile;
 
     private volatile StorageManager storageManager; // why: async keep-alive reads this outside the main thread.
@@ -69,12 +66,13 @@ public final class KitsContext {
         return plugin;
     }
 
-    public FileConfiguration config() {
-        return config;
+    /** The current immutable kits/config.yml snapshot; replaced whole on load and reload. */
+    public KitsSettings settings() {
+        return settings;
     }
 
-    public void setConfig(FileConfiguration config) {
-        this.config = config;
+    public void setSettings(KitsSettings settings) {
+        this.settings = settings;
     }
 
     public Path configFile() {
@@ -186,35 +184,19 @@ public final class KitsContext {
         return kitDataOperationInProgress;
     }
 
-    public boolean saveConfig() {
-        FileConfiguration cfg = config;
-        Path file = configFile;
-        if (cfg == null || file == null) return false;
-        try {
-            ConfigFiles.write(cfg, file);
-            return true;
-        } catch (IOException e) {
-            plugin.getLogger().severe("Failed to save Kits config: " + e.getMessage());
-            return false;
-        }
-    }
-
     /**
      * Live kits master switch. Defaults to false when unset/missing.
      */
     public boolean isEnabled() {
-        FileConfiguration cfg = config;
-        return cfg != null && cfg.getBoolean("enabled", false);
+        KitsSettings current = settings;
+        return current != null && current.enabled();
     }
 
     /**
      * Configured kit/enderchest slot limit, clamped to [1, 99]. Defaults to 9.
      */
     public int maxKits() {
-        FileConfiguration cfg = config;
-        int configured = cfg == null ? 9 : cfg.getInt("kits.max-slots", 9);
-        if (configured < 1) return 1;
-        if (configured > 99) return 99;
-        return configured;
+        KitsSettings current = settings;
+        return current == null ? 9 : current.maxKits();
     }
 }

@@ -2,6 +2,8 @@ package org.pvpcore.features.practice.config;
 
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
+import org.pvpcore.features.practice.bot.BotBackend;
+import org.pvpcore.features.practice.model.BotHand;
 import org.pvpcore.features.practice.model.RegearMode;
 
 import java.io.InputStreamReader;
@@ -29,6 +31,38 @@ class PracticeConfigTest {
         assertEquals(0, cfg.defaultPingMs());
         assertEquals(RegearMode.ON_DEATH, cfg.defaultRegearMode());
         assertEquals(1, cfg.maxBotsPerPlayer());
+        assertEquals(BotBackend.AUTO, cfg.defaultBotBackend()); // bundled default
+        assertEquals(BotHand.AUTO, cfg.defaultTotemHand());
+        assertEquals(BotHand.AUTO, cfg.defaultShieldHand());
+        assertEquals(false, cfg.defaultDoubleTotem());
+    }
+
+    @Test
+    void handDefaultsParseAndFallBackToAuto() {
+        assertEquals(BotHand.MAINHAND,
+                PracticeConfig.from(yamlWith("bot-defaults.shield-hand", "mainhand")).defaultShieldHand());
+        assertEquals(BotHand.AUTO,
+                PracticeConfig.from(yamlWith("bot-defaults.totem-hand", "nonsense")).defaultTotemHand());
+    }
+
+    @Test
+    void botBackendDefaultsToAutoAndParsesValues() {
+        assertEquals(BotBackend.AUTO,
+                PracticeConfig.from(new YamlConfiguration()).defaultBotBackend());
+        assertEquals(BotBackend.SERVERPLAYER,
+                PracticeConfig.from(yamlWith("bot-defaults.bot-backend", "serverplayer")).defaultBotBackend());
+        assertEquals(BotBackend.SERVERPLAYER,
+                PracticeConfig.from(yamlWith("bot-defaults.bot-backend", "citizens")).defaultBotBackend());
+        assertEquals(BotBackend.MANNEQUIN,
+                PracticeConfig.from(yamlWith("bot-defaults.bot-backend", "mannequin")).defaultBotBackend());
+        assertEquals(BotBackend.AUTO,
+                PracticeConfig.from(yamlWith("bot-defaults.bot-backend", "nonsense")).defaultBotBackend());
+    }
+
+    private static YamlConfiguration yamlWith(String path, Object value) {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set(path, value);
+        return yaml;
     }
 
     @Test

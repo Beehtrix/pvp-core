@@ -49,7 +49,7 @@ class ItemCustomizePageTest {
         KitsContext kits = new KitsContext(plugin);
         YamlConfiguration config = new YamlConfiguration();
         config.set("customize.enabled", true);
-        kits.setConfig(config);
+        kits.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(config));
         gui = new GUI(plugin, kits);
     }
 

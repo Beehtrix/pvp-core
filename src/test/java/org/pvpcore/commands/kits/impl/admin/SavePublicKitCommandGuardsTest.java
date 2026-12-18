@@ -34,7 +34,7 @@ class SavePublicKitCommandGuardsTest {
         context = new KitsContext(plugin);
         YamlConfiguration config = new YamlConfiguration();
         config.set("enabled", true);
-        context.setConfig(config);
+        context.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(config));
         KitManager kitManager = new StubKitManager(context);
         kitManager.registerPublicKit(new PublicKit("public", "Public", Material.DIAMOND));
         context.setKitManager(kitManager);

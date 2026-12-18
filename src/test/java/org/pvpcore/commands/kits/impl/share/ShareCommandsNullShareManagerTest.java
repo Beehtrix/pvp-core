@@ -38,7 +38,7 @@ class ShareCommandsNullShareManagerTest {
         kits = new KitsContext(plugin); // isEnabled() true via explicit opt-in, kitShareManager() null
         YamlConfiguration kitsConfig = new YamlConfiguration();
         kitsConfig.set("enabled", true);
-        kits.setConfig(kitsConfig);
+        kits.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(kitsConfig));
         KitsCommands.setActiveKits(kits);
         player = server.addPlayer("Sender");
         server.addPlayer("Target");

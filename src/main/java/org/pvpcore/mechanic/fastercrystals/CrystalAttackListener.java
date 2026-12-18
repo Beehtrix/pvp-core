@@ -149,7 +149,9 @@ final class CrystalAttackListener extends SimplePacketListenerAbstract {
             return;
         }
 
-        RayTraceResult hit = eye.getWorld().rayTraceEntities(eye, direction, range.getValue(), 0.0,
+        // Vanilla allows up to interaction range + 3.0 (ping buffer) and then checks the
+        // weapon's AttackRange component; the ray length mirrors that outer bound.
+        RayTraceResult hit = eye.getWorld().rayTraceEntities(eye, direction, range.getValue() + 3.0, 0.0,
                 entity -> isTargetable(player, entity));
         if (hit == null) {
             if (mechanic.isDebug()) {
@@ -174,6 +176,15 @@ final class CrystalAttackListener extends SimplePacketListenerAbstract {
                 mechanic.debug("swing skipped: crystal id=" + entity.getEntityId()
                         + " spawned this tick.");
             }
+            return;
+        }
+        if (!player.getWorld().getWorldBorder().isInside(entity.getLocation())) {
+            return;
+        }
+        // Vanilla handleAttack never calls attack() for piercing weapons (they use the
+        // stab path); mirror that here.
+        if (player.getInventory().getItemInMainHand()
+                .getData(io.papermc.paper.datacomponent.DataComponentTypes.PIERCING_WEAPON) != null) {
             return;
         }
 
@@ -246,13 +257,14 @@ final class CrystalAttackListener extends SimplePacketListenerAbstract {
         return !player.getUniqueId().equals(other.getUniqueId()) && player.canSee(other);
     }
 
+    /**
+     * Mirrors the vanilla damage gate: Weakness and Strength are modifiers on the
+     * ATTACK_DAMAGE attribute, which also includes the weapon's own damage. The old
+     * hand-rolled formula ignored the weapon, so Weakness I + a netherite sword was
+     * wrongly treated as zero damage.
+     */
     private static boolean isAttackDamageReduced(Player player) {
-        PotionEffect weakness = player.getPotionEffect(PotionEffectType.WEAKNESS);
-        int weaknessLevel = weakness != null ? weakness.getAmplifier() + 1 : 0;
-
-        PotionEffect strength = player.getPotionEffect(PotionEffectType.STRENGTH);
-        int strengthLevel = strength != null ? strength.getAmplifier() + 1 : 0;
-
-        return strengthLevel * 3 - weaknessLevel * 4 < 0;
+        AttributeInstance attackDamage = player.getAttribute(Attribute.ATTACK_DAMAGE);
+        return attackDamage != null && attackDamage.getValue() <= 0.0;
     }
 }

@@ -18,7 +18,6 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -53,13 +52,13 @@ public class RegearCommand implements CommandExecutor, Listener {
     public RegearCommand(Plugin plugin) {
         this.plugin = plugin;
         this.regearModeKey = new NamespacedKey(plugin, "regear-mode");
-        FileConfiguration cfg = (org.pvpcore.commands.kits.KitsCommands.activeKits() != null ? org.pvpcore.commands.kits.KitsCommands.activeKits().config() : null) != null ? (org.pvpcore.commands.kits.KitsCommands.activeKits() != null ? org.pvpcore.commands.kits.KitsCommands.activeKits().config() : null) : plugin.getConfig();
-        int commandCooldownInSeconds = cfg.getInt("regear.command-cooldown-seconds", 5);
-        int damageCooldownInSeconds = cfg.getInt("regear.damage-cooldown-seconds", 5);
+        org.pvpcore.config.kits.KitsSettings cfg = (org.pvpcore.commands.kits.KitsCommands.activeKits() != null ? org.pvpcore.commands.kits.KitsCommands.activeKits().settings() : null);
+        int commandCooldownInSeconds = cfg == null ? 5 : cfg.integer("regear.command-cooldown-seconds", 5);
+        int damageCooldownInSeconds = cfg == null ? 5 : cfg.integer("regear.damage-cooldown-seconds", 5);
         this.commandCooldownManager = new CooldownManager(commandCooldownInSeconds);
         this.damageCooldownManager = new CooldownManager(damageCooldownInSeconds);
-        this.allowRegearWhileUsingElytra = cfg.getBoolean("regear.allow-while-using-elytra", true);
-        this.preventPuttingItemsInRegearInventory = cfg.getBoolean("regear.prevent-putting-items-in-regear-inventory", false);
+        this.allowRegearWhileUsingElytra = cfg == null || cfg.bool("regear.allow-while-using-elytra", true);
+        this.preventPuttingItemsInRegearInventory = cfg != null && cfg.bool("regear.prevent-putting-items-in-regear-inventory", false);
 
         String primaryTag = (org.pvpcore.commands.kits.KitsCommands.activeKits() != null ? org.pvpcore.commands.kits.KitsCommands.activeKits().styleManager() : null).getPrimaryColorTag();
         this.regearShulkerItem = GuiTheme.custom(
@@ -224,14 +223,15 @@ public class RegearCommand implements CommandExecutor, Listener {
         if (label != null && label.contains(":")) {
             label = label.substring(label.indexOf(':') + 1);
         }
-        FileConfiguration cfg = (org.pvpcore.commands.kits.KitsCommands.activeKits() != null ? org.pvpcore.commands.kits.KitsCommands.activeKits().config() : null) != null ? (org.pvpcore.commands.kits.KitsCommands.activeKits() != null ? org.pvpcore.commands.kits.KitsCommands.activeKits().config() : null) : plugin.getConfig();
+        org.pvpcore.config.kits.KitsSettings cfg = org.pvpcore.commands.kits.KitsCommands.activeKits() != null
+                ? org.pvpcore.commands.kits.KitsCommands.activeKits().settings() : null;
         String mode;
         if (label != null && label.equalsIgnoreCase("rg")) {
-            mode = cfg.getString("regear.modes.rg", "command");
+            mode = cfg == null ? "command" : cfg.string("regear.modes.rg", "command");
         } else if (label != null && label.equalsIgnoreCase("regear")) {
-            mode = cfg.getString("regear.modes.regear", "command");
+            mode = cfg == null ? "command" : cfg.string("regear.modes.regear", "command");
         } else {
-            mode = cfg.getString("regear.modes.rg", "command");
+            mode = cfg == null ? "command" : cfg.string("regear.modes.rg", "command");
         }
         if (mode == null) {
             mode = "command";

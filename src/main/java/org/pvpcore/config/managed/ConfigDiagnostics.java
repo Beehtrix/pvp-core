@@ -12,6 +12,11 @@ public final class ConfigDiagnostics {
         warnings.add(path + " " + message);
     }
 
+    /** Records a message that already carries its own path prefix. */
+    public void warn(String message) {
+        warnings.add(message);
+    }
+
     public List<String> warnings() {
         return List.copyOf(warnings);
     }

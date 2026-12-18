@@ -132,10 +132,8 @@ final class CrystalPlaceListener extends SimplePacketListenerAbstract {
             mechanic.count(SPECTATOR);
             return;
         }
-        if (player.getGameMode() == GameMode.ADVENTURE) {
-            mechanic.count(ADVENTURE);
-            return;
-        }
+        // Vanilla EndCrystalItem.useOn has no adventure check (only mayInteract for the
+        // block); protection plugins decide through the events below.
 
         EnderCrystal crystal = tracker.get(entityId);
         if (crystal == null) {
@@ -223,6 +221,20 @@ final class CrystalPlaceListener extends SimplePacketListenerAbstract {
             mechanic.count(OUTSIDE_BORDER);
             return;
         }
+        int y = spawnLocation.getBlockY();
+        if (y <= spawnLocation.getWorld().getMinHeight() || y >= spawnLocation.getWorld().getMaxHeight()) {
+            mechanic.count(OUTSIDE_BORDER);
+            return;
+        }
+        // Vanilla refuses placement inside spawn protection for non-ops in the overworld.
+        if (spawnLocation.getWorld().getEnvironment() == org.bukkit.World.Environment.NORMAL
+                && !player.isOp()
+                && Bukkit.getSpawnRadius() > 0
+                && spawnLocation.distanceSquared(spawnLocation.getWorld().getSpawnLocation())
+                        <= (double) Bukkit.getSpawnRadius() * Bukkit.getSpawnRadius()) {
+            mechanic.count(OUTSIDE_BORDER);
+            return;
+        }
         if (!AIR_TYPES.contains(spawnLocation.getBlock().getType())) {
             if (mechanic.isDebug()) {
                 mechanic.debug("place skipped: spawn space at " + spawnLocation.toVector()
@@ -234,10 +246,9 @@ final class CrystalPlaceListener extends SimplePacketListenerAbstract {
 
         // The reference plugin checks the space one block above the crystal location.
         Location scan = spawnLocation.clone().add(0.0, 1.0, 0.0);
-        Collection<Entity> nearby = spawnLocation.getWorld().getNearbyEntities(
-                scan, 0.5, 1.0, 0.5,
-                entity -> !(entity instanceof Player other)
-                        || (other.getGameMode() != GameMode.SPECTATOR && player.canSee(other)));
+        // Vanilla checks every entity in the box (getEntities(null, AABB)); no
+        // spectator/invisible filtering.
+        Collection<Entity> nearby = spawnLocation.getWorld().getNearbyEntities(scan, 0.5, 1.0, 0.5);
         if (!nearby.isEmpty()) {
             if (mechanic.isDebug()) {
                 mechanic.debug("place skipped: " + nearby.size()

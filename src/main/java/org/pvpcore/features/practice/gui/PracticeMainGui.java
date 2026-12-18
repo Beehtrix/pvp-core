@@ -8,6 +8,7 @@ import org.pvpcore.features.practice.PracticeManager;
 import org.pvpcore.features.practice.PracticeMode;
 import org.pvpcore.features.practice.PracticeModule;
 import org.pvpcore.features.practice.model.PracticeSession;
+import org.pvpcore.features.practice.model.BotHand;
 import org.pvpcore.features.practice.model.BotSettings;
 import org.pvpcore.features.practice.model.RegearMode;
 import org.pvpcore.gui.base.GuiClick;
@@ -87,7 +88,7 @@ public final class PracticeMainGui extends GuiScreen {
                         settings.setAutoShield(!settings.isAutoShield());
                         refresh();
                     });
-            place(content, 4, 3, button(Material.CLOCK, GuiTheme.TEXT + "<bold>Shield stun cooldown</bold>",
+            place(content, 4, 3, button(Material.CLOCK, GuiTheme.TEXT + "<bold>Shield disable cooldown (vanilla 5s)</bold>",
                             GuiTheme.value("Now", formatSeconds(settings.getShieldCooldownSeconds())),
                             GuiTheme.hint("Click", "next value")),
                     (p, e) -> {
@@ -109,6 +110,27 @@ public final class PracticeMainGui extends GuiScreen {
             place(content, 7, 3, toggle("Natural regen", Material.GOLDEN_APPLE, settings.isNaturalRegen()),
                     (p, e) -> {
                         settings.setNaturalRegen(!settings.isNaturalRegen());
+                        refresh();
+                    });
+            place(content, 1, 4, button(Material.TOTEM_OF_UNDYING, GuiTheme.TEXT + "<bold>Totem hand</bold>",
+                            GuiTheme.value("Now", handLabel(settings.getTotemHand())),
+                            GuiTheme.hint("Click", "next value")),
+                    (p, e) -> {
+                        settings.setTotemHand(nextHand(settings.getTotemHand()));
+                        refresh();
+                    });
+            String shieldName = "Shield hand" + (settings.isDoubleTotem() && settings.isAutoShield()
+                    ? " (off: double totem)" : "");
+            place(content, 2, 4, button(Material.SHIELD, GuiTheme.TEXT + "<bold>" + shieldName + "</bold>",
+                            GuiTheme.value("Now", handLabel(settings.getShieldHand())),
+                            GuiTheme.hint("Click", "next value")),
+                    (p, e) -> {
+                        settings.setShieldHand(nextHand(settings.getShieldHand()));
+                        refresh();
+                    });
+            place(content, 3, 4, toggle("Double totem", Material.TOTEM_OF_UNDYING, settings.isDoubleTotem()),
+                    (p, e) -> {
+                        settings.setDoubleTotem(!settings.isDoubleTotem());
                         refresh();
                     });
         }
@@ -185,6 +207,19 @@ public final class PracticeMainGui extends GuiScreen {
             }
         }
         return steps[0];
+    }
+
+    private static String handLabel(BotHand hand) {
+        return switch (hand == null ? BotHand.AUTO : hand) {
+            case AUTO -> "Auto";
+            case MAINHAND -> "Mainhand";
+            case OFFHAND -> "Offhand";
+        };
+    }
+
+    private static BotHand nextHand(BotHand hand) {
+        BotHand[] values = BotHand.values();
+        return values[((hand == null ? BotHand.AUTO : hand).ordinal() + 1) % values.length];
     }
 
     private static RegearMode nextRegear(RegearMode mode) {

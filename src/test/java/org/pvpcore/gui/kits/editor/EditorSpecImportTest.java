@@ -49,7 +49,7 @@ class EditorSpecImportTest {
         server.getPluginManager().enablePlugin(plugin);
         GUI.shutdown();
         kits = new KitsContext(plugin);
-        kits.setConfig(new YamlConfiguration());
+        kits.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.empty());
         kits.setLang(new SilentLang(plugin));
         kits.setItemFilter(new ItemFilter(kits));
         player = server.addPlayer();

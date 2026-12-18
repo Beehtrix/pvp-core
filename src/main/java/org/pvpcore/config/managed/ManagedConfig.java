@@ -165,6 +165,9 @@ public final class ManagedConfig<T> {
         ConfigDocumentIO.setValue(working.node(VERSION_KEY), currentVersion);
         boolean changed = migrated || added || versionKeyMissing;
 
+        // Decode before writing: a codec that rejects the migrated values (the kits validators
+        // throw) must leave the file untouched.
+        T value = codec.decode(working, diag);
         if (changed) {
             try {
                 String patched = CommentPreservingWriter.patch(originalText, stored, working, templateText);
@@ -174,7 +177,7 @@ public final class ManagedConfig<T> {
                         + "this run only. " + e.getMessage());
             }
         }
-        return publish(file, codec.decode(working, diag), migrated ? Status.MIGRATED : Status.OK, diag);
+        return publish(file, value, migrated ? Status.MIGRATED : Status.OK, diag);
     }
 
     /**
@@ -187,6 +190,15 @@ public final class ManagedConfig<T> {
         ConfigurationNode before = ConfigDocumentIO.parseText(originalText);
         ConfigurationNode after = before.copy();
         edit.accept(after);
+        return patchText(originalText, before, after, templateText);
+    }
+
+    /**
+     * The text diff behind {@link #patchText}: applies the difference between two trees to the
+     * original text. Exposed for callers that already hold the intended tree.
+     */
+    public static String patchText(String originalText, ConfigurationNode before,
+                                   ConfigurationNode after, String templateText) throws IOException {
         return CommentPreservingWriter.patch(originalText, before, after, templateText);
     }
 

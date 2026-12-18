@@ -109,8 +109,8 @@ public class KitManager {
         else context.plugin().getServer().getScheduler().runTask(context.plugin(), load);
     }
 
-    private org.bukkit.configuration.file.FileConfiguration config() {
-        return context.config();
+    private org.pvpcore.config.kits.KitsSettings settings() {
+        return context.settings();
     }
 
     private org.pvpcore.storage.kits.StorageManager storageManager() {
@@ -329,11 +329,11 @@ public class KitManager {
     }
 
     public boolean regearKit(Player player, int slot) {
-        return KitItemSupport.regearKit(player, slot, cache, sessions, loader, itemFilter(), config());
+        return KitItemSupport.regearKit(player, slot, cache, sessions, loader, itemFilter(), settings());
     }
 
     public boolean regearLastKit(Player player) {
-        return KitItemSupport.regearLastKit(player, cache, sessions, loader, itemFilter(), config());
+        return KitItemSupport.regearLastKit(player, cache, sessions, loader, itemFilter(), settings());
     }
 
     public boolean loadKit(Player player, int slot) {
@@ -439,13 +439,11 @@ public class KitManager {
     }
 
     private int maxConfiguredSlots() {
-        org.bukkit.configuration.file.FileConfiguration cfg = config();
-        int configured = cfg == null ? 9 : cfg.getInt("kits.max-slots", 9);
-        return Math.max(1, Math.min(99, configured));
+        return context.maxKits();
     }
 
     public void shutdown() {
-        store.shutdown(config());
+        store.shutdown();
     }
 
     public CompletableFuture<Void> loadPublicKitFromDB(String id) {

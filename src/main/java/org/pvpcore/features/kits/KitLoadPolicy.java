@@ -1,6 +1,6 @@
 package org.pvpcore.features.kits;
 
-import org.bukkit.configuration.file.FileConfiguration;
+import org.pvpcore.config.kits.KitsSettings;
 
 /**
  * Loud kit-load policy from {@code kits/config.yml}: {@code kits.load-cooldown-seconds}
@@ -10,13 +10,13 @@ import org.bukkit.configuration.file.FileConfiguration;
  */
 record KitLoadPolicy(int cooldownSeconds, boolean overflowDrop) {
 
-    static KitLoadPolicy from(FileConfiguration config) {
-        if (config == null) {
+    static KitLoadPolicy from(KitsSettings settings) {
+        if (settings == null) {
             return new KitLoadPolicy(5, true);
         }
-        int cooldown = config.getInt("kits.load-cooldown-seconds", 5);
+        int cooldown = settings.integer("kits.load-cooldown-seconds", 5);
         cooldown = Math.max(0, Math.min(3600, cooldown));
-        boolean overflowDrop = !"destroy".equalsIgnoreCase(config.getString("kits.load-overflow", "drop"));
+        boolean overflowDrop = !"destroy".equalsIgnoreCase(settings.string("kits.load-overflow", "drop"));
         return new KitLoadPolicy(cooldown, overflowDrop);
     }
 }

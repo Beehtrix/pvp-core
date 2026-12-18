@@ -6,7 +6,10 @@ import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.entity.EnderPearl;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.WindCharge;
 import org.bukkit.event.EventHandler;
@@ -18,6 +21,7 @@ import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
 import org.pvpcore.PvPCorePlugin;
 import org.pvpcore.config.core.CoreConfig;
 import org.pvpcore.mechanic.Mechanic;
@@ -48,6 +52,9 @@ public final class InstantPearlCatchMechanic implements Mechanic, Listener {
 
     private static final int MIN_CATCH_TICKS = 5;
     private static final long IPC_WINDOW_NANOS = 50_000_000L; // 50ms (1 tick)
+    /** Wind-charge burst radius and knockback multiplier (WindCharge: RADIUS 1.2F, Optional.of(1.22F)). */
+    private static final double BURST_RADIUS = 1.2;
+    private static final double BURST_KNOCKBACK_MULTIPLIER = 1.22;
 
     private PvPCorePlugin plugin;
     private volatile boolean active;
@@ -225,6 +232,11 @@ public final class InstantPearlCatchMechanic implements Mechanic, Listener {
         // distanceSquared is meaningless across worlds, so never compare such a pair.
         if (pearl != null && charge != null && pearl.isValid() && charge.isValid()
                 && pearl.getWorld().equals(charge.getWorld())) {
+            if (player.isSleeping()) {
+                // Vanilla pearls cannot teleport a sleeping owner; leave the pair alone.
+                return;
+            }
+
             if (pearl.getTicksLived() < MIN_CATCH_TICKS) {
                 // Too young to catch yet: keep the pair and re-check at the eligibility
                 // boundary instead of discarding the forced catch (issue #47).
@@ -245,25 +257,81 @@ public final class InstantPearlCatchMechanic implements Mechanic, Listener {
             }
         }
 
-        // Pair no longer eligible (flew apart, invalid, or crossed worlds): drop the stale state.
-        activePearls.remove(uuid);
-        activeWindCharges.remove(uuid);
+        // Pair no longer eligible (flew apart, invalid, or crossed worlds): drop the stale
+        // state, but never evict a newer projectile that replaced this one in the map.
+        if (pearl != null && activePearls.get(uuid) == pearl) {
+            activePearls.remove(uuid);
+        }
+        if (charge != null && activeWindCharges.get(uuid) == charge) {
+            activeWindCharges.remove(uuid);
+        }
     }
 
+    /**
+     * Completes the catch early.
+     *
+     * <p>Deliberate deviations from a vanilla pearl teleport: no 5.0 ender-pearl
+     * fall damage is dealt, and the destination is the pearl's current position
+     * (Bukkit does not expose the {@code oldPosition} vanilla uses), while the
+     * player's own view rotation is preserved instead of adopting the pearl's.</p>
+     */
     private void forceCatch(Player player, EnderPearl pearl, WindCharge charge) {
         // By using ENDER_PEARL, we trigger your LegacyPearlsMechanic to restore momentum.
+        Location destination = pearl.getLocation().clone();
+        destination.setYaw(player.getLocation().getYaw());
+        destination.setPitch(player.getLocation().getPitch());
         // Only consume the entities once the teleport is known to have succeeded.
-        if (!player.teleport(pearl.getLocation(), PlayerTeleportEvent.TeleportCause.ENDER_PEARL)) {
+        if (!player.teleport(destination, PlayerTeleportEvent.TeleportCause.ENDER_PEARL)) {
             return;
         }
 
-        charge.getWorld().createExplosion(pearl.getLocation(), 1.2f, false, false, charge);
+        applyWindBurst(pearl.getLocation());
         charge.remove();
         pearl.remove();
 
         if (CoreConfig.isDebug(plugin)) {
             plugin.getLogger().info("[debug] Forced IPC catch for " + player.getName());
         }
+    }
+
+    /**
+     * Knockback-only wind-charge burst. Vanilla wind charges deal no entity damage
+     * ({@code SimpleExplosionDamageCalculator} with {@code damagesEntities=false}); a
+     * Bukkit {@code createExplosion} would damage the player standing at the burst
+     * centre, so the push is reproduced by hand.
+     */
+    private void applyWindBurst(Location center) {
+        for (org.bukkit.entity.Entity nearby : center.getWorld().getNearbyEntities(center, BURST_RADIUS, BURST_RADIUS, BURST_RADIUS)) {
+            if (!(nearby instanceof LivingEntity living)) {
+                continue;
+            }
+            double resistance = living.getAttribute(Attribute.EXPLOSION_KNOCKBACK_RESISTANCE) != null
+                    ? living.getAttribute(Attribute.EXPLOSION_KNOCKBACK_RESISTANCE).getValue()
+                    : 0.0;
+            Vector push = burstPush(living.getEyeLocation().toVector(), center.toVector(), resistance);
+            if (push.lengthSquared() > 0.0) {
+                living.setVelocity(living.getVelocity().add(push));
+            }
+        }
+    }
+
+    /**
+     * Vanilla explosion push for one entity: direction away from the centre scaled by
+     * {@code (1 - distance/radius) * knockbackMultiplier * (1 - resistance)}. Occlusion
+     * (vanilla's exposure ray) is not modelled; there is no Bukkit API for it.
+     */
+    static Vector burstPush(Vector entityEye, Vector center, double knockbackResistance) {
+        double dist = entityEye.distance(center) / BURST_RADIUS;
+        if (dist > 1.0) {
+            return new Vector();
+        }
+        Vector direction = entityEye.clone().subtract(center);
+        if (direction.lengthSquared() < 1.0E-7) {
+            return new Vector();
+        }
+        direction.normalize();
+        double power = (1.0 - dist) * BURST_KNOCKBACK_MULTIPLIER * Math.max(0.0, 1.0 - knockbackResistance);
+        return direction.multiply(power);
     }
 
     @EventHandler

@@ -35,6 +35,13 @@ import java.util.Set;
  * {@link PersistentDataContainer} so that the average benefit is applied smoothly
  * across hits rather than being rounded to an integer every time.</p>
  *
+ * <p>Paper fires {@link PlayerItemDamageEvent} only after Unbreaking has already
+ * rolled, so the exact RNG cannot be removed from this hook. What can be done is
+ * applied here: the expected damage <em>given that the event fired</em>
+ * ({@code n(1-p)/(1-p^n)}) preserves vanilla's expectation instead of applying
+ * Unbreaking twice, and the fractional counter is reconciled with the real
+ * {@code DAMAGE} component whenever a repair happened outside Mending.</p>
+ *
  * <p>This is intentionally non-vanilla. It is off by default and is a global toggle
  * only.</p>
  */
@@ -79,6 +86,9 @@ public final class ConsistentDurabilityMechanic implements Mechanic, Listener {
 
     @Override
     public boolean enable(PvPCorePlugin plugin) {
+        if (active) {
+            return true;
+        }
         this.plugin = plugin;
         try {
             plugin.getServer().getPluginManager().registerEvents(this, plugin);
@@ -137,19 +147,30 @@ public final class ConsistentDurabilityMechanic implements Mechanic, Listener {
         }
 
         int originalDamage = event.getOriginalDamage();
-        if (originalDamage <= 0) {
+        // Paper fires this event only when the Unbreaking roll left damage > 0
+        // (ItemStack.java.patch: newAmount > 0), so getDamage() is already the RNG
+        // outcome. A later plugin may have zeroed it without cancelling; respect that.
+        if (originalDamage <= 0 || event.getDamage() <= 0) {
             return;
         }
 
         int currentRawDamage = item.getDataOrDefault(DataComponentTypes.DAMAGE, 0);
         int currentRawDurability = maxDurability - currentRawDamage;
 
-        double damage = (isElytra || isShield)
-                ? DamageCalc.calculateToolDamage(originalDamage, level)
-                : DamageCalc.calculateArmorDamage(originalDamage, level);
+        // n = 1 hits are already deterministic given the event, so this is exact
+        // expectation-preserving smoothing for the rare multi-point hits.
+        boolean armorLike = !isElytra && !isShield;
+        double damage = DamageCalc.conditionalAverage(
+                originalDamage, DamageCalc.damageChance(level, armorLike));
 
         double currentDurability = DamageCalc.getCurrentDurability(item, maxDurability);
-        double newDurability = currentDurability - damage;
+        // The PDC only tracks a fraction below the real durability, so a gap of more
+        // than one means the item was repaired outside Mending (anvil, grindstone,
+        // creative) and the stored value is stale.
+        if (Math.abs(currentDurability - currentRawDurability) > 1.0) {
+            currentDurability = currentRawDurability;
+        }
+        double newDurability = Math.clamp(currentDurability - damage, 0.0, maxDurability);
 
         if (newDurability < 1E-7) {
             event.setDamage(maxDurability);
@@ -190,6 +211,8 @@ public final class ConsistentDurabilityMechanic implements Mechanic, Listener {
             return;
         }
 
+        Integer maxDurability = item.getData(DataComponentTypes.MAX_DAMAGE);
+        double cap = maxDurability == null ? Double.MAX_VALUE : maxDurability;
         item.editMeta(meta -> {
             PersistentDataContainer pdc = meta.getPersistentDataContainer();
             Double current = pdc.get(DURABILITY_KEY, PersistentDataType.DOUBLE);
@@ -197,7 +220,7 @@ public final class ConsistentDurabilityMechanic implements Mechanic, Listener {
             // entry yet. Leave it absent so the first damage event still initialises
             // from the DAMAGE component (which is now correct after the mend).
             if (current != null) {
-                pdc.set(DURABILITY_KEY, PersistentDataType.DOUBLE, current + repair);
+                pdc.set(DURABILITY_KEY, PersistentDataType.DOUBLE, Math.min(cap, current + repair));
             }
         });
     }

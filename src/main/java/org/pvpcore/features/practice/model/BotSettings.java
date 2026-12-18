@@ -14,6 +14,9 @@ public final class BotSettings {
     private volatile int pingMs;
     private boolean autoTotem;
     private boolean autoShield;
+    private BotHand totemHand;
+    private BotHand shieldHand;
+    private boolean doubleTotem;
     private double shieldCooldownSeconds;
     private RegearMode regearMode;
     private double regearHealthThreshold;
@@ -26,6 +29,9 @@ public final class BotSettings {
         this.pingMs = defaults.defaultPingMs();
         this.autoTotem = defaults.defaultAutoTotem();
         this.autoShield = defaults.defaultAutoShield();
+        this.totemHand = defaults.defaultTotemHand() == null ? BotHand.AUTO : defaults.defaultTotemHand();
+        this.shieldHand = defaults.defaultShieldHand() == null ? BotHand.AUTO : defaults.defaultShieldHand();
+        this.doubleTotem = defaults.defaultDoubleTotem();
         this.shieldCooldownSeconds = defaults.defaultShieldCooldownSeconds();
         this.regearMode = defaults.defaultRegearMode();
         this.regearHealthThreshold = defaults.defaultRegearHealthThreshold();
@@ -37,6 +43,9 @@ public final class BotSettings {
         this.pingMs = other.pingMs;
         this.autoTotem = other.autoTotem;
         this.autoShield = other.autoShield;
+        this.totemHand = other.totemHand;
+        this.shieldHand = other.shieldHand;
+        this.doubleTotem = other.doubleTotem;
         this.shieldCooldownSeconds = other.shieldCooldownSeconds;
         this.regearMode = other.regearMode;
         this.regearHealthThreshold = other.regearHealthThreshold;
@@ -61,6 +70,24 @@ public final class BotSettings {
 
     public boolean isAutoShield() { return autoShield; }
     public void setAutoShield(boolean autoShield) { this.autoShield = autoShield; }
+
+    public BotHand getTotemHand() { return totemHand; }
+
+    /** Null clamps to {@link BotHand#AUTO}. */
+    public void setTotemHand(BotHand hand) { this.totemHand = hand == null ? BotHand.AUTO : hand; }
+
+    public BotHand getShieldHand() { return shieldHand; }
+
+    /** Null clamps to {@link BotHand#AUTO}. */
+    public void setShieldHand(BotHand hand) { this.shieldHand = hand == null ? BotHand.AUTO : hand; }
+
+    public boolean isDoubleTotem() { return doubleTotem; }
+    public void setDoubleTotem(boolean doubleTotem) { this.doubleTotem = doubleTotem; }
+
+    /** Resolved hand layout for {@code applyKit}/totem refill; settings-based, so it survives entity recreation. */
+    public BotHands.Layout handLayout(boolean kitHasShield) {
+        return BotHands.resolve(totemHand, shieldHand, doubleTotem, autoTotem, autoShield, kitHasShield);
+    }
 
     public double getShieldCooldownSeconds() { return shieldCooldownSeconds; }
 

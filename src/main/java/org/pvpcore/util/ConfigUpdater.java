@@ -13,8 +13,6 @@ public final class ConfigUpdater {
 
     private static final List<ConfigSpec> BUNDLED_CONFIGS = List.of(
             new ConfigSpec("messages.yml", List.of()),
-            new ConfigSpec("kits/config.yml",
-                    List.of("customize.max-layers", "customize.allowed-banner-patterns")),
             new ConfigSpec("teleport/rtp.yml", List.of()),
             new ConfigSpec("rtp-gui.yml", List.of()),
             new ConfigSpec("practice/config.yml", List.of())
