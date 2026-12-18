@@ -11,8 +11,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Tree-transform migrations for kits/config.yml, equivalent to the legacy
- * {@link ConfigSchema#upgrade} path plus ConfigMigrator's version handling. The bundled
+ * Tree-transform migrations for kits/config.yml, equivalent to the old
+ * upgrade path plus the old version handling. The bundled
  * template is merged by ManagedConfig after the steps run, so a step never needs it.
  *
  * <p>Steps run once each, in index order, so non-idempotent logic lives in exactly one step:
@@ -22,6 +22,64 @@ import java.util.Set;
 public final class KitsConfigMigrations {
 
     public static final int CURRENT_VERSION = 4;
+
+    /** The v2-to-v3 path map; also the migration's complete list of renamed settings. */
+    static final Map<String, String> RENAMED = Map.ofEntries(
+            Map.entry("max-kits", "kits.max-slots"),
+            Map.entry("disabled-command-worlds", "restrictions.disabled-worlds"),
+            Map.entry("motd.delay", "motd.delay-seconds"),
+            Map.entry("use-display-name", "broadcasts.use-display-name"),
+            Map.entry("backup.enabled", "storage.backup.enabled"),
+            Map.entry("feature.set-health-on-kit-load", "kits.load.heal"),
+            Map.entry("feature.set-hunger-on-kit-load", "kits.load.feed"),
+            Map.entry("feature.set-saturation-on-kit-load", "kits.load.saturate"),
+            Map.entry("feature.remove-potion-effects-on-kit-load", "kits.load.clear-effects"),
+            Map.entry("feature.heal-on-enderchest-load", "enderchests.load.heal"),
+            Map.entry("feature.feed-on-enderchest-load", "enderchests.load.feed"),
+            Map.entry("feature.set-saturation-on-enderchest-load", "enderchests.load.saturate"),
+            Map.entry("feature.remove-potion-effects-on-enderchest-load", "enderchests.load.clear-effects"),
+            Map.entry("feature.heal-remove-effects", "heal.clear-effects"),
+            Map.entry("feature.rekit-on-respawn", "rekit.respawn.enabled"),
+            Map.entry("feature.rekit-on-respawn-delay", "rekit.respawn.delay-ticks"),
+            Map.entry("feature.send-update-message-on-join", "updates.notify-admins-on-join"),
+            Map.entry("feature.old-death-drops", "death.condensed-drops"),
+            Map.entry("regear.rg-mode", "regear.modes.rg"),
+            Map.entry("regear.regear-mode", "regear.modes.regear"),
+            Map.entry("regear.command-cooldown", "regear.command-cooldown-seconds"),
+            Map.entry("regear.damage-timer", "regear.damage-cooldown-seconds"),
+            Map.entry("scheduled-broadcast.enabled", "broadcasts.scheduled.enabled"),
+            Map.entry("scheduled-broadcast.period", "broadcasts.scheduled.period-seconds"),
+            Map.entry("sounds.open_gui", "sounds.open-gui"),
+            Map.entry("sounds.close_gui", "sounds.close-gui"),
+            Map.entry("mysql.host", "storage.mysql.host"),
+            Map.entry("mysql.port", "storage.mysql.port"),
+            Map.entry("mysql.dbname", "storage.mysql.dbname"),
+            Map.entry("mysql.username", "storage.mysql.username"),
+            Map.entry("mysql.password", "storage.mysql.password"),
+            Map.entry("mysql.useSSL", "storage.mysql.use-ssl"),
+            Map.entry("mysql.maximumPoolSize", "storage.mysql.maximum-pool-size"),
+            Map.entry("postgresql.host", "storage.postgresql.host"),
+            Map.entry("postgresql.port", "storage.postgresql.port"),
+            Map.entry("postgresql.dbname", "storage.postgresql.dbname"),
+            Map.entry("postgresql.username", "storage.postgresql.username"),
+            Map.entry("postgresql.password", "storage.postgresql.password"),
+            Map.entry("postgresql.useSSL", "storage.postgresql.use-ssl"),
+            Map.entry("postgresql.maximumPoolSize", "storage.postgresql.maximum-pool-size"),
+            Map.entry("redis.host", "storage.redis.host"),
+            Map.entry("redis.port", "storage.redis.port"),
+            Map.entry("redis.password", "storage.redis.password")
+    );
+
+    /** v1 mapped "postgres" to sqlite; from v2 on it means postgresql. */
+    static String legacyStorageType(String configured, int version) {
+        if (configured == null) return "sqlite";
+        return switch (configured) {
+            case "sqlite", "mysql", "redis" -> configured;
+            case "yml", "yaml" -> "yaml";
+            case "postgres", "postgresql" -> version >= 2 ? "postgresql" : "sqlite";
+            default -> "sqlite";
+        };
+    }
 
     private static final Set<String> COMBINED = Set.of("feature.broadcast-on-player-action",
             "feature.broadcast-kit-messages", "messages.disable-kit-messages");
@@ -43,7 +101,7 @@ public final class KitsConfigMigrations {
     static void storageRuleFromV1(ConfigurationNode root) throws Exception {
         Object raw = root.node("storage", "type").raw();
         root.node("storage", "type").set(
-                ConfigSchema.legacyStorageType(raw == null ? null : String.valueOf(raw), 1));
+                legacyStorageType(raw == null ? null : String.valueOf(raw), 1));
     }
 
     /** 2 -> 3: the whole version-agnostic upgrade. Non-idempotent parts live only here. */
@@ -84,7 +142,7 @@ public final class KitsConfigMigrations {
 
         Object storage = root.node("storage", "type").raw();
         root.node("storage", "type").set(
-                ConfigSchema.legacyStorageType(storage == null ? null : String.valueOf(storage), 2));
+                legacyStorageType(storage == null ? null : String.valueOf(storage), 2));
 
         upgradeLocations(root);
         upgradeItemFilter(root);
@@ -97,7 +155,7 @@ public final class KitsConfigMigrations {
     }
 
     private static String targetOf(String key) {
-        String target = ConfigSchema.RENAMED.getOrDefault(key, key);
+        String target = RENAMED.getOrDefault(key, key);
         if (key.equals("feature.rekit-on-kill")) {
             return "rekit.kill.enabled";
         }

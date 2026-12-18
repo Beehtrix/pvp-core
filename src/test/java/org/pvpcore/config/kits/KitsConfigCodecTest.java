@@ -36,7 +36,7 @@ class KitsConfigCodecTest {
     @Test
     void templateDecodesWithNoWarnings() throws IOException {
         ConfigDiagnostics d = new ConfigDiagnostics();
-        KitsConfigCodec.Loaded loaded = CODEC.decode(ConfigDocumentIO.parseText(template()), d);
+        KitsSettings loaded = CODEC.decode(ConfigDocumentIO.parseText(template()), d);
 
         assertNotNull(loaded.itemFilter());
         assertNotNull(loaded.locations());
@@ -78,7 +78,7 @@ class KitsConfigCodecTest {
     void customizeBadValuesOnlyWarn() throws IOException {
         Path file = file("config-version: 3\ncustomize:\n  enabled: maybe\n");
 
-        ManagedConfig.Loaded<KitsConfigCodec.Loaded> loaded =
+        ManagedConfig.Loaded<KitsSettings> loaded =
                 KitsConfigCodec.MANAGED.loadFrom(file, template());
 
         assertFalse(loaded.value().customize().enabled());
@@ -91,7 +91,7 @@ class KitsConfigCodecTest {
         String text = "config-version: \"x\"\n";
         Path file = file(text);
 
-        ManagedConfig.Loaded<KitsConfigCodec.Loaded> loaded =
+        ManagedConfig.Loaded<KitsSettings> loaded =
                 KitsConfigCodec.MANAGED.loadFrom(file, template());
 
         assertEquals(text, Files.readString(file));
@@ -114,11 +114,31 @@ class KitsConfigCodecTest {
         String text = "config-version: 5\n";
         Path file = file(text);
 
-        ManagedConfig.Loaded<KitsConfigCodec.Loaded> loaded =
+        ManagedConfig.Loaded<KitsSettings> loaded =
                 KitsConfigCodec.MANAGED.loadFrom(file, template());
 
         assertEquals(ManagedConfig.Status.NEWER_VERSION, loaded.status());
         assertTrue(loaded.keepPrevious());
         assertEquals(text, Files.readString(file));
+    }
+
+    @Test
+    void kitRoomPagesKeepsTheOldValidation() throws IOException {
+        assertEquals(7, KitsSettingsTestSupport.of("kitroom:\n  pages: 7\n").kitRoomPages());
+        assertEquals(5, KitsSettingsTestSupport.of("").kitRoomPages());
+        assertThrows(IllegalArgumentException.class,
+                () -> KitsSettingsTestSupport.of("kitroom:\n  pages: 0\n"));
+        assertThrows(IllegalArgumentException.class,
+                () -> KitsSettingsTestSupport.of("kitroom:\n  pages: 100\n"));
+        assertThrows(IllegalArgumentException.class,
+                () -> KitsSettingsTestSupport.of("kitroom:\n  pages: seven\n"));
+    }
+
+    @Test
+    void maxKitsIsClampedAndDefaults() throws IOException {
+        assertEquals(9, KitsSettingsTestSupport.of("").maxKits()); // no template merge in this helper
+        assertEquals(1, KitsSettingsTestSupport.of("kits:\n  max-slots: 0\n").maxKits());
+        assertEquals(99, KitsSettingsTestSupport.of("kits:\n  max-slots: 500\n").maxKits());
+        assertEquals(9, KitsSettingsTestSupport.of("kits:\n  max-slots: text\n").maxKits());
     }
 }

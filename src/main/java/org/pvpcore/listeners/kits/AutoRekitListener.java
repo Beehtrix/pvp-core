@@ -23,8 +23,6 @@ import org.pvpcore.features.kits.KitsContext;
 import org.pvpcore.features.kits.PublicKitState;
 import org.pvpcore.util.kits.LocationAccess;
 import org.pvpcore.util.kits.LocationFeature;
-import org.pvpcore.util.kits.RekitKitResolver;
-import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -60,11 +58,12 @@ public class AutoRekitListener implements Listener {
 
     @EventHandler
     public void onRespawn(PlayerRespawnEvent event) {
-        if (kits == null || !kits.isEnabled() || kits.config() == null) return;
-        if (!kits.config().getBoolean("rekit.respawn.enabled", false)) return;
+        org.pvpcore.config.kits.KitsSettings settings = kits == null ? null : kits.settings();
+        if (settings == null || !kits.isEnabled()) return;
+        if (!settings.bool("rekit.respawn.enabled", false)) return;
         Player player = event.getPlayer();
         if (!player.hasPermission("perplayerkit.rekitonrespawn")) return;
-        long delay = Math.max(1, kits.config().getLong("rekit.respawn.delay-ticks", 0));
+        long delay = Math.max(1, settings.longValue("rekit.respawn.delay-ticks", 0));
         // Check the actual destination after respawning, including later teleports during the delay.
         cancelRespawn(player);
         BukkitTask task = plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
@@ -94,22 +93,25 @@ public class AutoRekitListener implements Listener {
 
     @EventHandler
     public void onPlayerKill(PlayerDeathEvent event) {
-        if (kits == null || !kits.isEnabled() || kits.config() == null) return;
-        if (!kits.config().getBoolean("rekit.kill.enabled", false)) return;
+        org.pvpcore.config.kits.KitsSettings settings = kits == null ? null : kits.settings();
+        if (settings == null || !kits.isEnabled()) return;
+        if (!settings.bool("rekit.kill.enabled", false)) return;
         Player killer = event.getEntity().getKiller();
         if (killer != null) restore(killer, "rekit.kill", "perplayerkit.rekitonkill", LocationFeature.REKIT_KILL);
     }
 
     private void restore(Player player, String path, String permission, LocationFeature feature) {
-        if (kits == null || kits.config() == null) return;
+        org.pvpcore.config.kits.KitsSettings settings = kits == null ? null : kits.settings();
+        if (settings == null) return;
         KitManager km = kits.kitManager();
         LocationAccess locationAccess = kits.locationAccess();
         if (!player.isOnline() || player.isDead() || !player.hasPermission(permission)
                 || km == null || km.isLoading(player.getUniqueId())
                 || (locationAccess != null && !locationAccess.check(player, feature).allowed())) return;
-        ConfigurationSection mappings = kits.config().getConfigurationSection(path + ".kits");
+        org.pvpcore.config.kits.KitsSettings.RekitMappings mappings = path.equals("rekit.respawn")
+                ? settings.rekitRespawn() : settings.rekitKill();
         List<String> regions = List.of();
-        if (RekitKitResolver.hasRegionEntries(mappings, player.getWorld().getName())) {
+        if (mappings.hasRegionEntries(player.getWorld().getName())) {
             if (locationAccess == null) return;
             try { regions = locationAccess.regions(player); }
             catch (LocationAccess.RegionUnavailableException e) {
@@ -117,7 +119,7 @@ public class AutoRekitListener implements Listener {
                 return;
             }
         }
-        String configured = RekitKitResolver.resolveKit(mappings, player.getWorld().getName(), regions);
+        String configured = mappings.resolve(player.getWorld().getName(), regions);
         KitOutcome outcome = configured == null
                 ? KitOutcome.MISSING
                 : giveConfiguredPublicKit(player, km, configured, path);
@@ -129,7 +131,7 @@ public class AutoRekitListener implements Listener {
         // A deferred kit restores the ender chest when it applies; failed kits must not touch
         // the inventory at all.
         if ((outcome == KitOutcome.APPLIED || outcome == KitOutcome.MISSING)
-                && kits.config().getBoolean(path + ".restore-enderchest", false)
+                && settings.bool(path + ".restore-enderchest", false)
                 && player.hasPermission("perplayerkit.enderchest")) km.restoreLastEnderchest(player);
     }
 
@@ -162,6 +164,7 @@ public class AutoRekitListener implements Listener {
      * selection instead of polling, and expires after a bounded wait.
      */
     private void deferRekit(Player player, KitManager km, String id, String path) {
+        org.pvpcore.config.kits.KitsSettings settings = kits == null ? null : kits.settings();
         UUID uuid = player.getUniqueId();
         int attempt = attemptCounter.incrementAndGet();
         rekitAttempts.put(uuid, attempt);
@@ -183,7 +186,7 @@ public class AutoRekitListener implements Listener {
                         return;
                     }
                     km.loadPublicKitSilent(current, id);
-                    if (kits.config().getBoolean(path + ".restore-enderchest", false)
+                    if (settings != null && settings.bool(path + ".restore-enderchest", false)
                             && current.hasPermission("perplayerkit.enderchest")) {
                         km.restoreLastEnderchest(current);
                     }

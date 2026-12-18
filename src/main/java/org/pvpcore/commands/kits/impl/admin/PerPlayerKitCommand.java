@@ -21,7 +21,6 @@ package org.pvpcore.commands.kits.impl.admin;
 import org.pvpcore.util.kits.Lang;
 import org.pvpcore.util.kits.LocationAccess;
 import org.pvpcore.util.kits.LocationFeature;
-import org.pvpcore.util.kits.RekitKitResolver;
 import org.pvpcore.commands.kits.impl.core.CommandGuards;
 import org.bukkit.entity.Player;
 import org.pvpcore.util.kits.importutil.KitsXImporter;
@@ -139,10 +138,14 @@ public class PerPlayerKitCommand implements CommandExecutor, TabCompleter {
             default -> null;
         };
         if (path != null) {
-            var mappings = (org.pvpcore.commands.kits.KitsCommands.activeKits() != null ? org.pvpcore.commands.kits.KitsCommands.activeKits().config() : null).getConfigurationSection(path);
-            String kit = !regionsAvailable && RekitKitResolver.hasRegionEntries(mappings, player.getWorld().getName())
+            org.pvpcore.config.kits.KitsSettings settings = org.pvpcore.commands.kits.KitsCommands.activeKits() != null
+                    ? org.pvpcore.commands.kits.KitsCommands.activeKits().settings() : null;
+            org.pvpcore.config.kits.KitsSettings.RekitMappings mappings = settings == null
+                    ? org.pvpcore.config.kits.KitsSettings.RekitMappings.empty()
+                    : feature == LocationFeature.REKIT_RESPAWN ? settings.rekitRespawn() : settings.rekitKill();
+            String kit = !regionsAvailable && mappings.hasRegionEntries(player.getWorld().getName())
                     ? org.pvpcore.commands.kits.KitsCommands.lang().raw("info.location-kit-unavailable")
-                    : RekitKitResolver.resolveKit(mappings, player.getWorld().getName(), regions);
+                    : mappings.resolve(player.getWorld().getName(), regions);
             org.pvpcore.commands.kits.KitsCommands.lang().send(sender, "info.location-kit", "kit", kit == null ? org.pvpcore.commands.kits.KitsCommands.lang().raw("info.location-last-kit") : kit);
         }
         return true;

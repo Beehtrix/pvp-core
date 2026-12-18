@@ -11,9 +11,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Pure extraction of the v1 move of legacy kit messages into messages.yml. Behaviour is
- * identical to {@code ConfigMigrator.legacyMessages}; the actual two-file commit is a
- * separate pre-step (3e-2).
+ * Pure extraction of the v1 move of legacy kit messages into messages.yml. The actual
+ * two-file commit is the pre-step in {@link KitsConfigCodec#load}.
  */
 public final class LegacyKitMessages {
 
@@ -22,6 +21,11 @@ public final class LegacyKitMessages {
             "player-loaded-enderchest", "player-copied-kit", "player-copied-ec", "player-regeared");
 
     private LegacyKitMessages() {
+    }
+
+    /** The action keys whose legacy messages moved. */
+    static List<String> actions() {
+        return ACTIONS;
     }
 
     /** Entries to write into messages.yml, in the old order. Throws on values the old code rejected. */

@@ -53,8 +53,8 @@ public class BroadcastManager {
         instance = this;
     }
 
-    private org.bukkit.configuration.file.FileConfiguration cfg() {
-        return context.config();
+    private org.pvpcore.config.kits.KitsSettings settings() {
+        return context.settings();
     }
 
     private Lang lang() {
@@ -100,8 +100,8 @@ public class BroadcastManager {
     }
 
     private void broadcastMessage(Player player, MessageKey key, CooldownManager cooldownManager, String kitName) {
-        org.bukkit.configuration.file.FileConfiguration c = cfg();
-        if (c == null || !c.getBoolean("broadcasts.enabled", false)) return;
+        org.pvpcore.config.kits.KitsSettings c = settings();
+        if (c == null || !c.bool("broadcasts.enabled", false)) return;
 
         if (cooldownManager != null && cooldownManager.isOnCooldown(player)) {
             return;
@@ -111,14 +111,14 @@ public class BroadcastManager {
         String enabledPath = configBase + ".enabled";
         String permissionPath = configBase + ".permission";
 
-        if (!c.getBoolean(enabledPath, false)) {
+        if (!c.bool(enabledPath, false)) {
             return;
         }
 
-        String permission = c.getString(permissionPath, "perplayerkit.kitnotify");
+        String permission = c.string(permissionPath, "perplayerkit.kitnotify");
 
         String playerName;
-        if (c.getBoolean("broadcasts.use-display-name", false)) {
+        if (c.bool("broadcasts.use-display-name", false)) {
             playerName = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(player.displayName());
         } else {
             playerName = player.getName();
@@ -188,15 +188,15 @@ public class BroadcastManager {
             scheduledBroadcastTask = null;
         }
 
-        org.bukkit.configuration.file.FileConfiguration c = cfg();
-        boolean enabled = c != null && c.getBoolean("enabled", false);
-        if (enabled && c != null && c.getBoolean("broadcasts.scheduled.enabled") && !messages.isEmpty()) {
+        org.pvpcore.config.kits.KitsSettings c = settings();
+        boolean enabled = c != null && c.bool("enabled", false);
+        if (enabled && c != null && c.bool("broadcasts.scheduled.enabled", false) && !messages.isEmpty()) {
             scheduledBroadcastTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
                 for (Player player : Bukkit.getOnlinePlayers()) {
                     sendComponentMessage(player, messages.get(index[0]));
                 }
                 index[0] = (index[0] + 1) % messages.size();
-            }, 0, Math.max(1, c.getInt("broadcasts.scheduled.period-seconds", 90)) * 20L);
+            }, 0, Math.max(1, c.integer("broadcasts.scheduled.period-seconds", 90)) * 20L);
         }
     }
 

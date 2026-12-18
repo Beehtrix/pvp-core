@@ -262,6 +262,8 @@ public class KitDataCommand implements CommandExecutor, TabCompleter {
      */
     private void applyBukkitSideEffects(KitDataSnapshot snapshot) {
         if (!snapshot.getPublicKits().isEmpty()) {
+            java.util.Map<String, org.pvpcore.config.kits.KitsSettings.PublicKitEntry> written =
+                    new java.util.LinkedHashMap<>();
             for (PublicKitEntry entry : snapshot.getPublicKits().values()) {
                 Material icon = Material.matchMaterial(entry.icon());
                 if (icon == null) {
@@ -270,8 +272,8 @@ public class KitDataCommand implements CommandExecutor, TabCompleter {
                     icon = Material.CHEST;
                 }
 
-                (org.pvpcore.commands.kits.KitsCommands.activeKits() != null ? org.pvpcore.commands.kits.KitsCommands.activeKits().config() : null).set("publickits." + entry.id() + ".name", entry.name());
-                (org.pvpcore.commands.kits.KitsCommands.activeKits() != null ? org.pvpcore.commands.kits.KitsCommands.activeKits().config() : null).set("publickits." + entry.id() + ".icon", icon.name());
+                written.put(entry.id(), new org.pvpcore.config.kits.KitsSettings.PublicKitEntry(
+                        entry.name(), icon.name()));
 
                 Material finalIcon = icon;
                 org.pvpcore.commands.kits.KitsCommands.km().getPublicKitList().stream()
@@ -287,7 +289,7 @@ public class KitDataCommand implements CommandExecutor, TabCompleter {
                     org.pvpcore.commands.kits.KitsCommands.km().loadPublicKitFromDB(entry.id());
                 }
             }
-            { var __k = org.pvpcore.commands.kits.KitsCommands.activeKits(); if (__k != null) __k.saveConfig(); };
+            org.pvpcore.config.kits.KitsConfigCodec.setPublicKits(plugin, written);
         }
 
         if (!snapshot.getKitRoomPages().isEmpty()) {

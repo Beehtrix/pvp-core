@@ -70,8 +70,9 @@ public class BackupManager {
         this.plugin = plugin;
         this.storageManager = storageManager;
         boolean enabledSetting = false;
-        if (plugin instanceof org.pvpcore.PvPCorePlugin pvp && pvp.kitsContext() != null && pvp.kitsContext().config() != null) {
-            enabledSetting = pvp.kitsContext().config().getBoolean("storage.backup.enabled", false);
+        if (plugin instanceof org.pvpcore.PvPCorePlugin pvp && pvp.kitsContext() != null
+                && pvp.kitsContext().settings() != null) {
+            enabledSetting = pvp.kitsContext().settings().bool("storage.backup.enabled", false);
         }
         this.enabled = enabledSetting;
         this.backupDir = new File(plugin.getDataFolder(), "backups");

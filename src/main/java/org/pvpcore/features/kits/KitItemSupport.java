@@ -1,10 +1,10 @@
 package org.pvpcore.features.kits;
 
-import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.potion.PotionEffect;
+import org.pvpcore.config.kits.KitsSettings;
 import org.pvpcore.features.kits.regear.RegearEngine;
 import org.pvpcore.util.kits.IDUtil;
 
@@ -17,28 +17,28 @@ final class KitItemSupport {
     private KitItemSupport() {
     }
 
-    static void applyLoadEffects(Player player, boolean isEnderChest, FileConfiguration config) {
+    static void applyLoadEffects(Player player, boolean isEnderChest, KitsSettings config) {
         if (player.isDead() || config == null) {
             return;
         }
         String prefix = isEnderChest ? "enderchests.load." : "kits.load.";
-        if (config.getBoolean(prefix + "heal", false)) {
+        if (config.bool(prefix + "heal", false)) {
             var maxHealth = player.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
             if (maxHealth != null) {
                 player.setHealth(maxHealth.getValue());
             }
         }
-        if (config.getBoolean(prefix + "feed", false)) {
+        if (config.bool(prefix + "feed", false)) {
             player.setFoodLevel(20);
         }
-        if (config.getBoolean(prefix + "saturate", false)) {
+        if (config.bool(prefix + "saturate", false)) {
             player.setSaturation(20);
         }
-        if (config.getBoolean(prefix + "clear-effects", false)) {
+        if (config.bool(prefix + "clear-effects", false)) {
             player.getActivePotionEffects().forEach(effect -> player.removePotionEffect(effect.getType()));
         }
         // Auto-apply potion effects carried by potions in the kit ("auto pot").
-        if (!isEnderChest && config.getBoolean("kits.load.apply-potion-effects", false)) {
+        if (!isEnderChest && config.bool("kits.load.apply-potion-effects", false)) {
             if (player.isDead()) {
                 return;
             }
@@ -67,18 +67,18 @@ final class KitItemSupport {
     }
 
     static boolean regearKit(Player player, int slot, KitCache cache, PlayerKitSession sessions, KitLoader loader,
-                             ItemFilter itemFilter, FileConfiguration config) {
+                             ItemFilter itemFilter, KitsSettings config) {
         return regear(player, IDUtil.getPlayerKitId(player.getUniqueId(), slot), cache, loader, itemFilter, config);
     }
 
     static boolean regearLastKit(Player player, KitCache cache, PlayerKitSession sessions, KitLoader loader,
-                                 ItemFilter itemFilter, FileConfiguration config) {
+                                 ItemFilter itemFilter, KitsSettings config) {
         KitManager.KitReference ref = sessions.getLastKitReference(player.getUniqueId());
         return ref != null && regear(player, ref.key(player.getUniqueId()), cache, loader, itemFilter, config);
     }
 
     static boolean regear(Player player, String key, KitCache cache, KitLoader loader,
-                          ItemFilter itemFilter, FileConfiguration config) {
+                          ItemFilter itemFilter, KitsSettings config) {
         var lang = org.pvpcore.util.kits.Lang.get();
         if (!cache.contains(key)) {
             fail(player, lang, "kit not in cache: " + key);

@@ -58,7 +58,7 @@ class TrimPresentationTest {
         KitsContext context = (KitsContext) allocate(KitsContext.class);
         YamlConfiguration config = new YamlConfiguration();
         config.set("customize.enabled", true);
-        context.setConfig(config);
+        context.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.of(config));
         gui = new GUI(MockBukkit.createMockPlugin(), context);
     }
 
@@ -332,7 +332,7 @@ class TrimPresentationTest {
         Constructor<Lang> langConstructor = Lang.class.getDeclaredConstructor(YamlConfiguration.class);
         langConstructor.setAccessible(true);
         Lang lang = langConstructor.newInstance(messages);
-        context.setConfig(new YamlConfiguration());
+        context.setSettings(org.pvpcore.config.kits.KitsSettingsTestSupport.empty());
         context.setLang(lang);
         context.setStyleManager(new StyleManager(context));
         return context;

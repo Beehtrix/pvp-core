@@ -5,19 +5,12 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.ItemStack;
 import org.pvpcore.features.kits.KitsContext;
-import org.pvpcore.config.ConfigFiles;
-import org.pvpcore.features.kits.data.KitRoomDataManager;
 import org.pvpcore.gui.kits.GUI;
 import org.pvpcore.gui.kits.page.SettingsGroupPage;
 import org.pvpcore.gui.kits.page.SettingsHubPage;
 import org.pvpcore.gui.kits.page.SettingsListPage;
-import org.pvpcore.util.kits.LocationRules;
-import org.pvpcore.util.kits.RekitKitResolver;
 import org.pvpcore.util.kits.SoundManager;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -67,9 +60,11 @@ public final class GuiSettingsSupport {
     public static Object displayed(KitsContext kits, Player player, GuiSettingsSchema.Def def) {
         Staged staged = stagedOf(player).get(def.path());
         if (staged != null) return staged.value();
+        org.pvpcore.config.kits.KitsSettings settings = kits == null ? null : kits.settings();
+        if (settings == null) return null;
         return switch (def.kind()) {
-            case TOGGLE -> kits.config().getBoolean(def.path());
-            case NUMBER, CHOICE, TEXT, LIST, MATERIAL, LOCKED -> kits.config().get(def.path());
+            case TOGGLE -> settings.bool(def.path(), false);
+            case NUMBER, CHOICE, TEXT, LIST, MATERIAL, LOCKED -> settings.get(def.path());
         };
     }
 
@@ -82,60 +77,27 @@ public final class GuiSettingsSupport {
         if (staged == null || staged.isEmpty()) return;
 
         KitsContext kits = screen.kits();
-        Path file = kits == null ? null : kits.configFile();
-        if (file == null) {
+        if (kits == null || kits.plugin() == null) {
             GuiChatPrompt.say(player, "<red>Settings file is unknown, nothing was saved.");
             return;
         }
 
-        org.bukkit.configuration.file.YamlConfiguration candidate = new org.bukkit.configuration.file.YamlConfiguration();
-        try {
-            candidate.loadFromString(kits.config().saveToString());
-            for (Map.Entry<String, Staged> entry : staged.entrySet()) {
-                candidate.set(entry.getKey(), entry.getValue().value());
-            }
-        } catch (org.bukkit.configuration.InvalidConfigurationException e) {
-            GuiChatPrompt.say(player, "<red>Could not build a valid config: " + e.getMessage() + ". Nothing was saved.");
+        Map<String, Object> values = new LinkedHashMap<>();
+        for (Map.Entry<String, Staged> entry : staged.entrySet()) {
+            values.put(entry.getKey(), entry.getValue().value());
+        }
+
+        // The codec patches only these keys, decodes the candidate (throwing validators abort),
+        // writes atomically, then refreshes the live settings. Nothing is changed on failure.
+        if (!org.pvpcore.config.kits.KitsConfigCodec.patchSettings(kits.plugin(), values)) {
+            GuiChatPrompt.say(player, "<red>Rejected or could not be written. Nothing was written; your changes are still staged.");
             return;
         }
 
-        try {
-            KitRoomDataManager.configuredPages(candidate);
-            LocationRules.parse(candidate);
-            RekitKitResolver.validate(candidate);
-        } catch (Exception rejected) {
-            GuiChatPrompt.say(player, "<red>Rejected: " + rejected.getMessage() + ". Nothing was written.");
-            return;
-        }
-
-        // A missing config (first run) is not a reason to refuse the save -- there is simply nothing to back up.
-        if (Files.exists(file)) {
-            try {
-                Files.copy(file, file.resolveSibling("config.yml.backup"), StandardCopyOption.REPLACE_EXISTING);
-            } catch (Exception e) {
-                GuiChatPrompt.say(player, "<red>Could not create a backup of the config, nothing was saved.");
-                return;
-            }
-        }
-
-        // Persist the candidate BEFORE touching live config. If the disk write fails, live
-        // config and the staged edits are preserved and the admin sees an error instead of
-        // a false "Saved".
-        KitsContext ctx = kits;
-        try {
-            ConfigFiles.write(candidate, file);
-        } catch (Exception writeFailure) {
-            GuiChatPrompt.say(player, "<red>Could not write the config: " + writeFailure.getMessage()
-                    + ". Nothing was saved; your changes are still staged.");
-            return;
-        }
-
-        // Disk write succeeded: now reflect the change in the live config and clear staged edits.
         List<String> reloadLabels = new ArrayList<>();
         List<String> restartLabels = new ArrayList<>();
         for (Staged entry : staged.values()) {
             GuiSettingsSchema.Def def = entry.def();
-            ctx.config().set(def.path(), entry.value());
             switch (def.impact()) {
                 case RELOAD -> reloadLabels.add(def.label());
                 case RESTART -> restartLabels.add(def.label());
